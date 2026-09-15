@@ -422,13 +422,26 @@
 
       async function geocodeStreet(street) {
         const res = await fetch(
-          `https://photon.komoot.io/api/?q=${encodeURIComponent(`${street}, Granada, España`)}&limit=1&bbox=-3.65,37.14,-3.55,37.22`,
+          `https://photon.komoot.io/api/?q=${encodeURIComponent(`${street}, Granada, España`)}&limit=10&bbox=-3.65,37.14,-3.55,37.22`,
         );
         if (!res.ok) return null;
         const data = await res.json();
         if (!data.features?.length) return null;
-        const [lon, lat] = data.features[0].geometry.coordinates;
-        return { lat, lon };
+        const streetFeature = data.features.find((feature) => {
+          const properties = feature.properties || {};
+          return (
+            properties.osm_key === "highway" ||
+            properties.osm_value === "street"
+          );
+        });
+        const feature =
+          streetFeature || data.features[0];
+        const [lon, lat] =
+          feature.geometry.coordinates;
+        return {
+          lat,
+          lon,
+        };
       }
 
       async function loadDistricts() {
