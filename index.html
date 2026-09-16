@@ -420,28 +420,18 @@
         });
       }
 
-      async function geocodeStreet(street) {
-        const res = await fetch(
-          `https://photon.komoot.io/api/?q=${encodeURIComponent(`${street}, Granada, España`)}&limit=10&bbox=-3.65,37.14,-3.55,37.22`,
-        );
-        if (!res.ok) return null;
-        const data = await res.json();
-        if (!data.features?.length) return null;
-        const streetFeature = data.features.find((feature) => {
-          const properties = feature.properties || {};
-          return (
-            properties.osm_key === "highway" ||
-            properties.osm_value === "street"
-          );
-        });
-        const feature =
-          streetFeature || data.features[0];
-        const [lon, lat] =
-          feature.geometry.coordinates;
-        return {
-          lat,
-          lon,
-        };
+      function parseCoordinate(value) {
+        if (value === undefined || value === null) {
+          return null;
+        }
+
+        const normalized = String(value)
+          .trim()
+          .replace(",", ".");
+
+        const number = Number(normalized);
+
+        return Number.isFinite(number) ? number : null;
       }
 
       async function loadDistricts() {
@@ -485,11 +475,28 @@
         const bounds = [];
 
         for (const row of filteredRows) {
-          if (generation !== renderGeneration) return;
-          const geo = await geocodeStreet(row.street);
-          if (generation !== renderGeneration) return;
-          if (!geo) continue;
+          if (generation !== renderGeneration) {
+            return;
+          }
+          const lat = parseCoordinate(row.lat);
+          const lon = parseCoordinate(row.lon);
+          if (
+            lat === null ||
+            lon === null ||
+            lat < -90 ||
+            lat > 90 ||
+            lon < -180 ||
+            lon > 180
+          ) {
+            console.warn(
+              "Coordenadas inválidas para:",
+              row.street,
+              row.lat,
+              row.lon,
+            );
 
+            continue;
+          }
           const color = districtColors[row.district];
           const date = formatDate(row.date);
 
@@ -507,11 +514,11 @@
             </div>`;
           streetList.appendChild(item);
 
-          const marker = L.marker([geo.lat, geo.lon], {
+          const marker = L.marker([lat, lon], {
             icon: createMarkerIcon(color),
           }).addTo(map);
           markers.push(marker);
-          bounds.push([geo.lat, geo.lon]);
+          bounds.push([lat, lon]);
 
           marker.bindPopup(`
             <div class="popup-title">${row.street}</div>
@@ -525,7 +532,7 @@
             activeItem?.classList.remove("active");
             activeItem = item;
             item.classList.add("active");
-            map.setView([geo.lat, geo.lon], 17);
+            map.setView([lat, lon], 17);
             marker.openPopup();
           });
         }
@@ -548,20 +555,83 @@
       async function init() {
         try {
           await loadDistricts();
-          rows = parseCSV(await fetchCSV("0")).map(
-            ([date, street, district, neighborhood]) => ({
-              date,
-              street,
-              district,
-              neighborhood,
-            }),
+
+
+          /*
+           * Cargamos la hoja principal.
+           */
+
+          const csv = await fetchCSV("0");
+
+
+          /*
+           * NUEVA ESTRUCTURA:
+           *
+           * A = fecha
+           * B = calle
+           * C = distrito
+           * D = barrio
+           * E = latitud
+           * F = longitud
+           */
+
+          rows = parseCSV(csv)
+            .map(
+              (
+                [
+                  date,
+                  street,
+                  district,
+                  neighborhood,
+                  lat,
+                  lon,
+                ],
+              ) => ({
+                date,
+                street,
+                district,
+                neighborhood,
+                lat,
+                lon,
+              }),
+            )
+            .filter(
+              (row) =>
+                row.street &&
+                row.district &&
+                row.neighborhood,
+            );
+
+
+          /*
+           * ========================================================
+           * EVENTOS DE LOS FILTROS
+           * ========================================================
+           */
+
+          districtFilter.addEventListener(
+            "change",
+            () => {
+              neighborhoodFilter.value = "";
+
+              updateNeighborhoods();
+
+              applyFilters();
+            },
           );
-          districtFilter.addEventListener("change", () => {
-            neighborhoodFilter.value = "";
-            updateNeighborhoods();
-            applyFilters();
-          });
-          neighborhoodFilter.addEventListener("change", applyFilters);
+
+          neighborhoodFilter.addEventListener(
+            "change",
+            applyFilters,
+          );
+
+
+          /*
+           * ========================================================
+           * PRIMER RENDER
+           * ========================================================
+           */
+
           await render(rows);
         } catch (err) {
           console.error(err);
