@@ -3,14 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
     <title>Calles de Granada</title>
+
     <link rel="icon" href="favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="logo.svg" />
+
+    <!-- Fuente -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link
       href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+
+    <!-- Leaflet -->
     <link
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -54,6 +60,8 @@
         padding: 16px;
       }
 
+      /* Sidebar */
+
       .sidebar {
         display: flex;
         flex-direction: column;
@@ -72,12 +80,12 @@
       }
 
       .topbar-label {
+        margin-bottom: 10px;
         font-size: 12px;
         font-weight: 700;
         letter-spacing: 0.12em;
         text-transform: uppercase;
         color: var(--muted);
-        margin-bottom: 10px;
       }
 
       .count-number {
@@ -103,6 +111,8 @@
         outline: none;
         cursor: pointer;
       }
+
+      /* Lista de calles */
 
       .street-list {
         flex: 1;
@@ -148,9 +158,9 @@
       .street-dot {
         width: 10px;
         height: 10px;
-        border-radius: 50%;
         margin-top: 6px;
         flex-shrink: 0;
+        border-radius: 50%;
       }
 
       .street-info {
@@ -170,13 +180,15 @@
       }
 
       .street-extra {
-        margin-top: 8px;
         display: flex;
         flex-direction: column;
         gap: 3px;
+        margin-top: 8px;
         font-size: 12px;
         color: var(--muted);
       }
+
+      /* Mapa */
 
       .map-wrap {
         position: relative;
@@ -199,11 +211,13 @@
         color: var(--muted);
       }
 
+      /* Popups de Leaflet */
+
       .leaflet-popup-content-wrapper {
+        padding: 4px;
+        border-radius: 16px;
         background: #111827;
         color: white;
-        border-radius: 16px;
-        padding: 4px;
       }
 
       .leaflet-popup-tip {
@@ -211,9 +225,9 @@
       }
 
       .popup-title {
+        margin-bottom: 4px;
         font-size: 15px;
         font-weight: 600;
-        margin-bottom: 4px;
       }
 
       .popup-date {
@@ -222,13 +236,15 @@
       }
 
       .popup-extra {
-        margin-top: 10px;
         display: flex;
         flex-direction: column;
         gap: 4px;
+        margin-top: 10px;
         font-size: 12px;
         opacity: 0.8;
       }
+
+      /* Mobile */
 
       @media (max-width: 800px) {
         .app {
@@ -253,11 +269,12 @@
           left: 0;
           right: 0;
           bottom: 0;
+          z-index: 1000;
           height: 62vh;
           border-radius: 20px 20px 0 0;
           transform: translateY(0);
-          transition: transform 0.35s cubic-bezier(0.32, 0.72, 0, 1);
-          z-index: 1000;
+          transition:
+            transform 0.35s cubic-bezier(0.32, 0.72, 0, 1);
         }
 
         .drag-handle {
@@ -266,8 +283,8 @@
           justify-content: center;
           width: 100%;
           height: 24px;
-          cursor: grab;
           flex-shrink: 0;
+          cursor: grab;
           user-select: none;
         }
 
@@ -275,8 +292,8 @@
           content: "";
           width: 40px;
           height: 4px;
-          background: #d1d5db;
           border-radius: 2px;
+          background: #d1d5db;
         }
 
         .topbar {
@@ -284,8 +301,8 @@
         }
 
         .topbar-label {
-          font-size: 11px;
           margin-bottom: 4px;
+          font-size: 11px;
         }
 
         .count-number {
@@ -294,14 +311,14 @@
 
         .filters {
           flex-direction: row;
-          margin-top: 8px;
           gap: 8px;
+          margin-top: 8px;
         }
 
         .filters select {
           padding: 8px 10px;
-          font-size: 13px;
           border-radius: 10px;
+          font-size: 13px;
         }
 
         .street-list {
@@ -309,9 +326,9 @@
         }
 
         .street-item {
+          margin-bottom: 8px;
           padding: 10px 12px;
           border-radius: 14px;
-          margin-bottom: 8px;
         }
       }
     </style>
@@ -321,18 +338,23 @@
     <div class="app">
       <aside class="sidebar">
         <div class="drag-handle"></div>
+
         <div class="topbar">
           <div class="topbar-label">Calles visitadas</div>
+
           <div class="count-number" id="count">0</div>
+
           <div class="filters">
             <select id="district-filter">
               <option value="">Todos los distritos</option>
             </select>
+
             <select id="neighborhood-filter">
               <option value="">Todos los barrios</option>
             </select>
           </div>
         </div>
+
         <div class="street-list" id="street-list">
           <div class="loading">Cargando calles…</div>
         </div>
@@ -344,7 +366,12 @@
     </div>
 
     <script>
+      // ------------------------------------------------------------
+      // Mapa
+      // ------------------------------------------------------------
+
       const map = L.map("map").setView([37.1773, -3.5986], 14);
+
       L.tileLayer(
         "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=cb1_3loa_1_ddc682f79ce82a3e1a489655",
         {
@@ -354,11 +381,15 @@
         },
       ).addTo(map);
 
+      // Elementos de la interfaz
       const districtFilter = document.getElementById("district-filter");
-      const neighborhoodFilter = document.getElementById("neighborhood-filter");
+      const neighborhoodFilter = document.getElementById(
+        "neighborhood-filter",
+      );
       const streetList = document.getElementById("street-list");
       const count = document.getElementById("count");
 
+      // Colores asignados a los distritos
       const PALETTE = [
         "#e9c46a",
         "#4285f4",
@@ -378,42 +409,96 @@
       let activeItem = null;
       let renderGeneration = 0;
 
+      // ------------------------------------------------------------
+      // Marcadores
+      // ------------------------------------------------------------
+
       function createMarkerIcon(color) {
         return L.divIcon({
           className: "",
-          html: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 25 41" width="20" height="33">
-            <path d="M12.5 0C5.596 0 0 5.596 0 12.5c0 9.375 12.5 28.5 12.5 28.5S25 21.875 25 12.5C25 5.596 19.404 0 12.5 0z" fill="${color}" stroke="white" stroke-width="1.5"/>
-            <circle cx="12.5" cy="12.5" r="4.5" fill="white" opacity="0.6"/>
-          </svg>`,
+          html: `
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 25 41"
+              width="20"
+              height="33"
+            >
+              <path
+                d="M12.5 0C5.596 0 0 5.596 0 12.5c0 9.375 12.5 28.5 12.5 28.5S25 21.875 25 12.5C25 5.596 19.404 0 12.5 0z"
+                fill="${color}"
+                stroke="white"
+                stroke-width="1.5"
+              />
+              <circle
+                cx="12.5"
+                cy="12.5"
+                r="4.5"
+                fill="white"
+                opacity="0.6"
+              />
+            </svg>
+          `,
           iconSize: [20, 33],
           iconAnchor: [10, 33],
           popupAnchor: [1, -28],
         });
       }
 
+      // ------------------------------------------------------------
+      // Google Sheets
+      //
+      // Hoja principal:
+      // A = fecha
+      // B = calle
+      // C = distrito
+      // D = barrio
+      // E = latitud
+      // F = longitud
+      // ------------------------------------------------------------
+
       async function fetchCSV(gid) {
         const res = await fetch(
           `https://docs.google.com/spreadsheets/d/1h7uxX-RtPLLj_c_YT6EW5vgBvMPkgR7T88vmwvS6my4/export?format=csv&gid=${gid}`,
         );
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
         return res.text();
       }
 
+      // Parser sencillo para el CSV de Google Sheets
       function parseCSV(text) {
         return text
           .trim()
           .split("\n")
           .map((line) =>
-            (line.match(/(".*?"|[^",]+)(?=\s*,|\s*$)/g) || []).map((v) =>
-              v.trim().replace(/^"|"$/g, ""),
+            (line.match(/(".*?"|[^",]+)(?=\s*,|\s*$)/g) || []).map(
+              (value) =>
+                value.trim().replace(/^"|"$/g, ""),
             ),
           );
       }
 
+      // ------------------------------------------------------------
+      // Utilidades
+      // ------------------------------------------------------------
+
       function formatDate(date) {
         if (!date) return "";
+
         const [day, month, year] = date.split("/");
-        return new Date(year, month - 1, day).toLocaleDateString("es-ES", {
+
+        if (!day || !month || !year) {
+          return date;
+        }
+
+        return new Date(
+          year,
+          month - 1,
+          day,
+        ).toLocaleDateString("es-ES", {
           day: "numeric",
           month: "short",
           year: "numeric",
@@ -434,10 +519,16 @@
         return Number.isFinite(number) ? number : null;
       }
 
+      // ------------------------------------------------------------
+      // Distritos y barrios
+      // ------------------------------------------------------------
+
       async function loadDistricts() {
         const csv = await fetchCSV("252475818");
+
         parseCSV(csv).forEach(([district, neighborhood]) => {
           if (!district || !neighborhood) return;
+
           districtMap[district] ??= [];
           districtMap[district].push(neighborhood);
         });
@@ -445,8 +536,14 @@
         districtFilter.innerHTML += Object.keys(districtMap)
           .sort()
           .map((district, i) => {
-            districtColors[district] = PALETTE[i];
-            return `<option value="${district}">${district}</option>`;
+            districtColors[district] =
+              PALETTE[i % PALETTE.length];
+
+            return `
+              <option value="${district}">
+                ${district}
+              </option>
+            `;
           })
           .join("");
       }
@@ -456,19 +553,37 @@
           `<option value="">Todos los barrios</option>` +
           (districtMap[districtFilter.value] ?? [])
             .sort()
-            .map((n) => `<option value="${n}">${n}</option>`)
+            .map(
+              (neighborhood) =>
+                `<option value="${neighborhood}">
+                  ${neighborhood}
+                </option>`,
+            )
             .join("");
       }
 
+      // ------------------------------------------------------------
+      // Marcadores
+      // ------------------------------------------------------------
+
       function clearMarkers() {
-        markers.forEach((m) => map.removeLayer(m));
+        markers.forEach((marker) => {
+          map.removeLayer(marker);
+        });
+
         markers = [];
       }
 
+      // ------------------------------------------------------------
+      // Render de calles y marcadores
+      // ------------------------------------------------------------
+
       async function render(filteredRows) {
         const generation = ++renderGeneration;
+
         streetList.innerHTML = "";
         clearMarkers();
+
         activeItem = null;
         count.textContent = filteredRows.length;
 
@@ -478,8 +593,11 @@
           if (generation !== renderGeneration) {
             return;
           }
+
+          // Las coordenadas vienen directamente de Google Sheets.
           const lat = parseCoordinate(row.lat);
           const lon = parseCoordinate(row.lon);
+
           if (
             lat === null ||
             lon === null ||
@@ -497,48 +615,97 @@
 
             continue;
           }
-          const color = districtColors[row.district];
+
+          const color =
+            districtColors[row.district] || "#6b7280";
+
           const date = formatDate(row.date);
 
+          // Elemento de la lista
           const item = document.createElement("div");
+
           item.className = "street-item";
+
           item.innerHTML = `
-            <div class="street-dot" style="background:${color}"></div>
+            <div
+              class="street-dot"
+              style="background:${color}"
+            ></div>
+
             <div class="street-info">
-              <div class="street-name">${row.street}</div>
-              <div class="street-date">${date}</div>
-              <div class="street-extra">
-                <span>Distrito: ${row.district}</span>
-                <span>Barrio: ${row.neighborhood}</span>
+              <div class="street-name">
+                ${row.street}
               </div>
-            </div>`;
+
+              <div class="street-date">
+                ${date}
+              </div>
+
+              <div class="street-extra">
+                <span>
+                  Distrito: ${row.district}
+                </span>
+
+                <span>
+                  Barrio: ${row.neighborhood}
+                </span>
+              </div>
+            </div>
+          `;
+
           streetList.appendChild(item);
 
+          // Marcador en el mapa
           const marker = L.marker([lat, lon], {
             icon: createMarkerIcon(color),
           }).addTo(map);
+
           markers.push(marker);
           bounds.push([lat, lon]);
 
+          // Popup
           marker.bindPopup(`
-            <div class="popup-title">${row.street}</div>
-            <div class="popup-date">${date}</div>
-            <div class="popup-extra">
-              <div>Distrito: ${row.district}</div>
-              <div>Barrio: ${row.neighborhood}</div>
-            </div>`);
+            <div class="popup-title">
+              ${row.street}
+            </div>
 
+            <div class="popup-date">
+              ${date}
+            </div>
+
+            <div class="popup-extra">
+              <div>
+                Distrito: ${row.district}
+              </div>
+
+              <div>
+                Barrio: ${row.neighborhood}
+              </div>
+            </div>
+          `);
+
+          // Al pulsar una calle, centramos el mapa
           item.addEventListener("click", () => {
             activeItem?.classList.remove("active");
+
             activeItem = item;
             item.classList.add("active");
+
             map.setView([lat, lon], 17);
             marker.openPopup();
           });
         }
 
-        if (bounds.length) map.fitBounds(bounds, { padding: [50, 50] });
+        if (bounds.length) {
+          map.fitBounds(bounds, {
+            padding: [50, 50],
+          });
+        }
       }
+
+      // ------------------------------------------------------------
+      // Filtros
+      // ------------------------------------------------------------
 
       function applyFilters() {
         render(
@@ -552,41 +719,38 @@
         );
       }
 
+      // ------------------------------------------------------------
+      // Inicialización
+      // ------------------------------------------------------------
+
       async function init() {
         try {
           await loadDistricts();
 
-
-          /*
-           * Cargamos la hoja principal.
-           */
-
+          // Cargamos la hoja principal
           const csv = await fetchCSV("0");
 
-
           /*
-           * NUEVA ESTRUCTURA:
+           * Estructura de la hoja principal:
            *
-           * A = fecha
-           * B = calle
-           * C = distrito
-           * D = barrio
-           * E = latitud
-           * F = longitud
+           * A → fecha
+           * B → calle
+           * C → distrito
+           * D → barrio
+           * E → latitud
+           * F → longitud
            */
 
           rows = parseCSV(csv)
             .map(
-              (
-                [
-                  date,
-                  street,
-                  district,
-                  neighborhood,
-                  lat,
-                  lon,
-                ],
-              ) => ({
+              ([
+                date,
+                street,
+                district,
+                neighborhood,
+                lat,
+                lon,
+              ]) => ({
                 date,
                 street,
                 district,
@@ -602,20 +766,13 @@
                 row.neighborhood,
             );
 
-
-          /*
-           * ========================================================
-           * EVENTOS DE LOS FILTROS
-           * ========================================================
-           */
-
+          // Eventos de los filtros
           districtFilter.addEventListener(
             "change",
             () => {
               neighborhoodFilter.value = "";
 
               updateNeighborhoods();
-
               applyFilters();
             },
           );
@@ -625,24 +782,33 @@
             applyFilters,
           );
 
-
-          /*
-           * ========================================================
-           * PRIMER RENDER
-           * ========================================================
-           */
-
+          // Primer render
           await render(rows);
         } catch (err) {
           console.error(err);
-          streetList.innerHTML = `<div class="loading">Error cargando datos</div>`;
+
+          streetList.innerHTML = `
+            <div class="loading">
+              Error cargando datos
+            </div>
+          `;
         }
       }
 
+      // ------------------------------------------------------------
+      // Bottom sheet para móvil
+      // ------------------------------------------------------------
+
       function initBottomSheet() {
-        if (window.innerWidth > 800) return;
-        const sidebar = document.querySelector(".sidebar");
-        const handle = document.querySelector(".drag-handle");
+        if (window.innerWidth > 800) {
+          return;
+        }
+
+        const sidebar =
+          document.querySelector(".sidebar");
+
+        const handle =
+          document.querySelector(".drag-handle");
 
         let collapsed = false;
         let dragging = false;
@@ -654,45 +820,80 @@
         }
 
         function getCurrentY() {
-          const t = sidebar.style.transform;
-          const match = t && t.match(/translateY\((-?[\d.]+)px\)/);
-          return match ? parseFloat(match[1]) : 0;
+          const transform = sidebar.style.transform;
+
+          const match =
+            transform &&
+            transform.match(
+              /translateY\((-?[\d.]+)px\)/,
+            );
+
+          return match
+            ? parseFloat(match[1])
+            : 0;
         }
 
         function slideTo(y, animate) {
           sidebar.style.transition = animate
             ? "transform 0.35s cubic-bezier(0.32, 0.72, 0, 1)"
             : "none";
-          sidebar.style.transform = `translateY(${y}px)`;
+
+          sidebar.style.transform =
+            `translateY(${y}px)`;
         }
 
         function onStart(clientY) {
           dragging = true;
           startY = clientY;
           startOffset = getCurrentY();
+
           sidebar.style.transition = "none";
         }
 
         function onMove(clientY) {
           if (!dragging) return;
+
           const dy = clientY - startY;
-          const next = Math.max(0, Math.min(getCollapsedY(), startOffset + dy));
-          sidebar.style.transform = `translateY(${next}px)`;
+
+          const next = Math.max(
+            0,
+            Math.min(
+              getCollapsedY(),
+              startOffset + dy,
+            ),
+          );
+
+          sidebar.style.transform =
+            `translateY(${next}px)`;
         }
 
         function onEnd(clientY) {
           if (!dragging) return;
+
           dragging = false;
+
           const dy = clientY - startY;
 
+          // Un toque sobre el handle abre/cierra el panel
           if (Math.abs(dy) < 10) {
             collapsed = !collapsed;
-            slideTo(collapsed ? getCollapsedY() : 0, true);
+
+            slideTo(
+              collapsed
+                ? getCollapsedY()
+                : 0,
+              true,
+            );
+
             return;
           }
 
           const currentY = getCurrentY();
-          if (dy > 0 || currentY > getCollapsedY() * 0.5) {
+
+          if (
+            dy > 0 ||
+            currentY > getCollapsedY() * 0.5
+          ) {
             slideTo(getCollapsedY(), true);
             collapsed = true;
           } else {
@@ -701,34 +902,61 @@
           }
         }
 
+        // Touch
         handle.addEventListener(
           "touchstart",
-          (e) => onStart(e.touches[0].clientY),
+          (event) =>
+            onStart(event.touches[0].clientY),
           { passive: true },
         );
+
         window.addEventListener(
           "touchmove",
-          (e) => {
-            if (dragging) onMove(e.touches[0].clientY);
+          (event) => {
+            if (dragging) {
+              onMove(event.touches[0].clientY);
+            }
           },
           { passive: true },
         );
-        window.addEventListener("touchend", (e) =>
-          onEnd(e.changedTouches[0].clientY),
+
+        window.addEventListener(
+          "touchend",
+          (event) =>
+            onEnd(
+              event.changedTouches[0].clientY,
+            ),
         );
 
-        handle.addEventListener("mousedown", (e) => {
-          e.preventDefault();
-          onStart(e.clientY);
-        });
-        window.addEventListener("mousemove", (e) => {
-          if (dragging) onMove(e.clientY);
-        });
-        window.addEventListener("mouseup", (e) => {
-          if (dragging) onEnd(e.clientY);
-        });
+        // Mouse
+        handle.addEventListener(
+          "mousedown",
+          (event) => {
+            event.preventDefault();
+            onStart(event.clientY);
+          },
+        );
+
+        window.addEventListener(
+          "mousemove",
+          (event) => {
+            if (dragging) {
+              onMove(event.clientY);
+            }
+          },
+        );
+
+        window.addEventListener(
+          "mouseup",
+          (event) => {
+            if (dragging) {
+              onEnd(event.clientY);
+            }
+          },
+        );
       }
 
+      // Arrancar aplicación
       initBottomSheet();
       init();
     </script>
