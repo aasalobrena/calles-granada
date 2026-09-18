@@ -742,29 +742,20 @@
            */
 
           rows = parseCSV(csv)
-            .map(
-              ([
-                date,
-                street,
-                district,
-                neighborhood,
-                lat,
-                lon,
-              ]) => ({
-                date,
-                street,
-                district,
-                neighborhood,
-                lat,
-                lon,
-              }),
-            )
-            .filter(
-              (row) =>
-                row.street &&
-                row.district &&
-                row.neighborhood,
-            );
+            .map(([date, street, district, neighborhood, lat, lon]) => ({
+              date,
+              street,
+              district,
+              neighborhood,
+              lat,
+              lon,
+            }))
+            .filter((row) => row.street && row.district && row.neighborhood)
+            .sort((a, b) => {
+              const [dayA, monthA, yearA] = a.date.split("/");
+              const [dayB, monthB, yearB] = b.date.split("/");
+              return new Date(yearB, monthB - 1, dayB) - new Date(yearA, monthA - 1, dayA);
+            });
 
           // Eventos de los filtros
           districtFilter.addEventListener(
