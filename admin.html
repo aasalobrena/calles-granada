@@ -513,6 +513,7 @@
           const { data, error } = await supabase
             .from("streets")
             .select("code, name, lat, lon, geocoded_at, district, neighborhood")
+            .is("removed_at", null)
             .order("name")
             .order("code")
             .range(from, from + 999);
@@ -572,7 +573,7 @@
         const { error } = await supabase
           .from("streets")
           .update(area)
-          .eq("name", name);
+          .eq("code", street.code);
 
         if (error) {
           setStatus("visit-status", error.message, "error");
@@ -667,7 +668,7 @@
         setStatus(
           "streets-status",
           `${result.total} calles: ${result.added} nuevas, ${result.renamed} renombradas, ` +
-            `${result.removed} eliminadas. ${result.pending} por geolocalizar.`,
+            `${result.removed} eliminadas, ${result.retired ?? 0} retiradas (visitadas, se conservan). ${result.pending} por geolocalizar.`,
           "ok",
         );
         await loadStreets();
@@ -774,6 +775,7 @@
               .from("streets")
               .select("code, name", { count: "exact" })
               .is("geocoded_at", null)
+              .is("removed_at", null)
               .order("code")
               .limit(50);
 
@@ -838,20 +840,29 @@
 
         const position = marker?.getLatLng();
 
-        // El distrito y el barrio se guardan en la calle, no en la visita.
-        let { error } = await supabase
-          .from("streets")
-          .update({ district, neighborhood })
-          .eq("name", street);
+        const row = streetsByName.get(street);
+
+        // La visita solo guarda la fecha y la calle; distrito, barrio y
+        // ubicación se guardan en la calle.
+        let { error } = await supabase.from("visited_streets").insert({
+          visited_on: $("date").value || today(),
+          street_code: row.code,
+        });
 
         if (!error) {
-          Object.assign(streetsByName.get(street), { district, neighborhood });
-          ({ error } = await supabase.from("visited_streets").insert({
-            visited_on: $("date").value || today(),
-            street,
-            lat: position?.lat ?? null,
-            lon: position?.lng ?? null,
-          }));
+          const update = { district, neighborhood };
+          if (position) {
+            Object.assign(update, {
+              lat: position.lat,
+              lon: position.lng,
+              geocoded_at: new Date().toISOString(),
+            });
+          }
+          ({ error } = await supabase
+            .from("streets")
+            .update(update)
+            .eq("code", row.code));
+          if (!error) Object.assign(row, update);
         }
 
         button.disabled = false;
