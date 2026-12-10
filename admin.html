@@ -316,11 +316,25 @@
               <div class="stat-number" id="stat-total">–</div>
               <div class="muted">calles en total</div>
             </div>
+            <div>
+              <div class="stat-number" id="stat-pending">–</div>
+              <div class="muted">sin geolocalizar</div>
+            </div>
           </div>
-          <button id="refresh-streets" type="button">
-            🔄 Actualizar desde granada.org
-          </button>
+          <div class="row">
+            <button id="refresh-streets" type="button">
+              🔄 Actualizar desde granada.org
+            </button>
+            <button id="complete" type="button">
+              📍 Completar ubicaciones
+            </button>
+          </div>
           <div class="status" id="streets-status"></div>
+          <p class="muted">
+            Tras actualizar, las calles nuevas o renombradas se geolocalizan
+            una a una (≈1 por segundo, para no saturar Photon). Puedes cerrar
+            la página y continuar más tarde con «Completar».
+          </p>
           <p class="muted" style="margin: 14px 0 8px">
             Si granada.org bloquea la descarga automática, descarga
             <a href="https://www.granada.org/plano.nsf/callesGranada2.csv"
@@ -505,27 +519,65 @@
 
       // Callejero -----------------------------------------------------
 
+      let streetsByName = new Map();
+
       async function loadStreets() {
         // Supabase devuelve como máximo 1000 filas por petición: paginamos.
-        const names = [];
+        const rows = [];
         for (let from = 0; ; from += 1000) {
           const { data, error } = await supabase
             .from("streets")
-            .select("name")
+            .select("code, name, lat, lon, geocoded_at")
             .order("name")
+            .order("code")
             .range(from, from + 999);
 
           if (error) return console.error(error);
-          names.push(...data.map((row) => row.name));
+          rows.push(...data);
           if (data.length < 1000) break;
         }
 
-        $("stat-total").textContent = names.length;
+        streetsByName = new Map();
+        rows.forEach((row) => {
+          if (!streetsByName.has(row.name)) streetsByName.set(row.name, row);
+        });
+
+        $("stat-total").textContent = rows.length;
+        $("stat-pending").textContent = rows.filter((r) => !r.geocoded_at).length;
 
         const options = $("street-options");
         options.innerHTML = "";
-        names.forEach((name) => options.append(new Option(name)));
+        streetsByName.forEach((_row, name) => options.append(new Option(name)));
       }
+
+      // Pone en el mapa la ubicación conocida de la calle.
+      async function selectStreet(name) {
+        clearMarker();
+
+        let street = streetsByName.get(name);
+        if (!street) return;
+
+        if (!street.geocoded_at) {
+          setStatus("visit-status", "Localizando…");
+          try {
+            street = { ...street, ...(await geocodeAndStore(street)) };
+            streetsByName.set(name, street);
+          } catch (error) {
+            setStatus("visit-status", `Error al localizar: ${error.message}`, "error");
+            return;
+          }
+          setStatus("visit-status", "");
+        }
+
+        if (street.lat !== null && street.lat !== undefined) {
+          setMarker(street.lat, street.lon, true);
+        }
+      }
+
+      $("street").addEventListener("change", () => {
+        const name = $("street").value.trim();
+        if (streetsByName.has(name)) selectStreet(name);
+      });
 
       $("random").addEventListener("click", async () => {
         const { data, error } = await supabase.rpc("random_unvisited_street");
@@ -540,8 +592,8 @@
           );
         } else {
           $("street").value = data;
-          clearMarker();
           setStatus("visit-status", "");
+          selectStreet(data);
         }
       });
 
@@ -566,9 +618,19 @@
           return;
         }
 
-        setStatus("streets-status", `${data.count} calles cargadas.`, "ok");
-        loadStreets();
+        await afterSync(data);
       });
+
+      async function afterSync(result) {
+        setStatus(
+          "streets-status",
+          `${result.total} calles: ${result.added} nuevas, ${result.renamed} renombradas, ` +
+            `${result.removed} eliminadas. ${result.pending} por geolocalizar.`,
+          "ok",
+        );
+        await loadStreets();
+        if (result.pending > 0) completePending();
+      }
 
       // "ABAD, CALLE" -> "Calle Abad" (igual que el Apps Script).
       function formatStreet(raw) {
@@ -594,14 +656,13 @@
         const text = new TextDecoder("iso-8859-1").decode(
           await file.arrayBuffer(),
         );
-        const names = parseCsv(text)
+        // Columnas: "Calle", "Código", "Entidad de población"
+        const items = parseCsv(text)
           .slice(1)
-          .filter((row) => row[0] && row[0].trim() !== "")
-          .map((row) => formatStreet(row[0]));
+          .filter((row) => row[0]?.trim() && row[1]?.trim())
+          .map((row) => ({ code: row[1].trim(), name: formatStreet(row[0]) }));
 
-        const { data, error } = await supabase.rpc("replace_streets", {
-          names,
-        });
+        const { data, error } = await supabase.rpc("sync_streets", { items });
 
         event.target.value = "";
 
@@ -610,8 +671,7 @@
           return;
         }
 
-        setStatus("streets-status", `${data} calles cargadas.`, "ok");
-        loadStreets();
+        await afterSync(data);
       });
 
       // Geocodificación (Photon, igual que el Apps Script) -----------
@@ -622,6 +682,7 @@
             `${street}, Granada, España`,
           )}&limit=10&bbox=-3.65,37.14,-3.55,37.22`,
         );
+        if (!res.ok) throw new Error(`Photon respondió ${res.status}`);
         const { features = [] } = await res.json();
 
         const feature =
@@ -634,6 +695,92 @@
         const [lon, lat] = feature.geometry.coordinates;
         return { lat, lon };
       }
+
+      // Geolocaliza una calle del callejero y guarda el resultado.
+      async function geocodeAndStore(street) {
+        const result = (await geocodeStreet(street.name)) ?? {
+          lat: null,
+          lon: null,
+        };
+        const update = { ...result, geocoded_at: new Date().toISOString() };
+
+        const { error } = await supabase
+          .from("streets")
+          .update(update)
+          .eq("code", street.code);
+        if (error) throw error;
+
+        return update;
+      }
+
+      // Recorre las calles pendientes de geolocalizar, ≈1 por segundo.
+      let completing = false;
+
+      async function completePending() {
+        const button = $("complete");
+        if (completing) {
+          completing = false;
+          return;
+        }
+
+        completing = true;
+        button.textContent = "⏸ Parar";
+
+        let done = 0;
+        let failed = 0;
+
+        try {
+          while (completing) {
+            const { data: batch, error, count } = await supabase
+              .from("streets")
+              .select("code, name", { count: "exact" })
+              .is("geocoded_at", null)
+              .order("code")
+              .limit(50);
+
+            if (error) throw error;
+            if (!batch.length) break;
+
+            for (const street of batch) {
+              if (!completing) break;
+              const started = Date.now();
+              try {
+                await geocodeAndStore(street);
+                done++;
+              } catch (error) {
+                failed++;
+                console.error(street.name, error);
+                if (failed >= 5 && done === 0) throw error;
+              }
+              setStatus(
+                "streets-status",
+                `Geolocalizando: ${done} hechas, ${Math.max(count - done, 0)} pendientes…`,
+              );
+              await new Promise((r) =>
+                setTimeout(r, Math.max(0, 1100 - (Date.now() - started))),
+              );
+            }
+
+            if (failed >= 20) throw new Error("Demasiados errores seguidos.");
+          }
+
+          setStatus(
+            "streets-status",
+            completing
+              ? `Listo: ${done} calles geolocalizadas.`
+              : `En pausa: ${done} calles geolocalizadas.`,
+            "ok",
+          );
+        } catch (error) {
+          setStatus("streets-status", `Error: ${error.message}`, "error");
+        } finally {
+          completing = false;
+          button.textContent = "📍 Completar ubicaciones";
+          loadStreets();
+        }
+      }
+
+      $("complete").addEventListener("click", completePending);
 
       $("geocode").addEventListener("click", async () => {
         const street = $("street").value.trim();
