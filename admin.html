@@ -321,6 +321,14 @@
             🔄 Actualizar desde granada.org
           </button>
           <div class="status" id="streets-status"></div>
+          <p class="muted" style="margin: 14px 0 8px">
+            Si granada.org bloquea la descarga automática, descarga
+            <a href="https://www.granada.org/plano.nsf/callesGranada2.csv"
+              >callesGranada2.csv</a
+            >
+            y súbelo aquí:
+          </p>
+          <input id="streets-file" type="file" accept=".csv,text/csv" />
         </section>
 
         <!-- Importación única desde Google Sheets -->
@@ -559,6 +567,50 @@
         }
 
         setStatus("streets-status", `${data.count} calles cargadas.`, "ok");
+        loadStreets();
+      });
+
+      // "ABAD, CALLE" -> "Calle Abad" (igual que el Apps Script).
+      function formatStreet(raw) {
+        const parts = raw.split(",");
+        const name =
+          parts.length > 1
+            ? `${parts[1].trim()} ${parts[0].trim()}`
+            : parts[0].trim();
+
+        return name
+          .toLocaleLowerCase("es-ES")
+          .split(" ")
+          .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+          .join(" ");
+      }
+
+      $("streets-file").addEventListener("change", async (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        setStatus("streets-status", "Procesando CSV…");
+
+        const text = new TextDecoder("iso-8859-1").decode(
+          await file.arrayBuffer(),
+        );
+        const names = parseCsv(text)
+          .slice(1)
+          .filter((row) => row[0] && row[0].trim() !== "")
+          .map((row) => formatStreet(row[0]));
+
+        const { data, error } = await supabase.rpc("replace_streets", {
+          names,
+        });
+
+        event.target.value = "";
+
+        if (error) {
+          setStatus("streets-status", error.message, "error");
+          return;
+        }
+
+        setStatus("streets-status", `${data} calles cargadas.`, "ok");
         loadStreets();
       });
 
