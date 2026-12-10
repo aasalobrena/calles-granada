@@ -100,7 +100,16 @@ Deno.serve(async (req) => {
     return json({ error: "No autorizado" }, 403);
   }
 
-  const res = await fetch(SOURCE_URL);
+  // granada.org rechaza (403) peticiones sin cabeceras de navegador.
+  const res = await fetch(SOURCE_URL, {
+    headers: {
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+      Accept: "text/csv,text/plain,*/*",
+      "Accept-Language": "es-ES,es;q=0.9",
+      Referer: "https://www.granada.org/plano.nsf",
+    },
+  });
   if (!res.ok) {
     return json({ error: `granada.org respondió ${res.status}` }, 502);
   }
