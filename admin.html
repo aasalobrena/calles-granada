@@ -260,6 +260,7 @@
             </label>
             <button id="random" type="button">🎲 Aleatoria</button>
           </div>
+          <p class="muted" id="selected-info" hidden></p>
 
           <div class="row">
             <label>
@@ -280,13 +281,9 @@
             </label>
           </div>
 
-          <div class="row">
-            <button id="geocode" type="button">📍 Localizar en el mapa</button>
-          </div>
-
           <div id="map"></div>
           <p class="muted" id="coords">
-            Sin ubicación. Localiza la calle o pulsa en el mapa; puedes
+            Sin ubicación. Elige una calle o pulsa en el mapa; puedes
             arrastrar el marcador para ajustarla.
           </p>
 
@@ -325,15 +322,11 @@
             <button id="refresh-streets" type="button">
               🔄 Actualizar desde granada.org
             </button>
-            <button id="complete" type="button">
-              📍 Completar ubicaciones
-            </button>
           </div>
           <div class="status" id="streets-status"></div>
           <p class="muted">
-            Tras actualizar, las calles nuevas o renombradas se geolocalizan
-            una a una (≈1 por segundo, para no saturar Photon). Puedes cerrar
-            la página y continuar más tarde con «Completar».
+            Al actualizar, las calles nuevas o renombradas se geolocalizan
+            automáticamente (≈1 por segundo, para no saturar Photon).
           </p>
           <p class="muted" style="margin: 14px 0 8px">
             Si granada.org bloquea la descarga automática, descarga
@@ -345,17 +338,6 @@
           <input id="streets-file" type="file" accept=".csv,text/csv" />
         </section>
 
-        <!-- Importación única desde Google Sheets -->
-        <section class="card">
-          <h2>Importar desde Google Sheets</h2>
-          <p class="muted" style="margin-bottom: 10px">
-            Copia una sola vez las calles visitadas y los distritos/barrios del
-            spreadsheet antiguo. Las calles que ya existan en la base de datos
-            no se duplican.
-          </p>
-          <button id="import" type="button">Importar</button>
-          <div class="status" id="import-status"></div>
-        </section>
       </div>
     </main>
 
@@ -364,10 +346,6 @@
 
       const { supabaseUrl, supabaseKey } = window.CALLES_CONFIG;
       const supabase = createClient(supabaseUrl, supabaseKey);
-
-      const SHEET_ID = "1h7uxX-RtPLLj_c_YT6EW5vgBvMPkgR7T88vmwvS6my4";
-      const SHEET_VISITED_GID = "0";
-      const SHEET_NEIGHBORHOODS_GID = "252475818";
 
       const $ = (id) => document.getElementById(id);
 
@@ -445,7 +423,7 @@
       let marker = null;
       let districtMap = {};
 
-      function startAdmin() {
+      async function startAdmin() {
         $("date").value = today();
 
         map = L.map("map").setView([37.1773, -3.5986], 13);
@@ -461,8 +439,14 @@
         map.on("click", (event) => setMarker(event.latlng.lat, event.latlng.lng));
 
         loadNeighborhoods();
-        loadStreets();
         loadVisits();
+
+        await loadStreets();
+        await loadSelected();
+
+        // Si quedaron calles sin geolocalizar (p. ej. se cerró la página a
+        // mitad), se terminan ahora.
+        if (pendingCount > 0) geocodePending();
       }
 
       function setMarker(lat, lon, zoom = false) {
@@ -520,6 +504,7 @@
       // Callejero -----------------------------------------------------
 
       let streetsByName = new Map();
+      let pendingCount = 0;
 
       async function loadStreets() {
         // Supabase devuelve como máximo 1000 filas por petición: paginamos.
@@ -543,34 +528,52 @@
         });
 
         $("stat-total").textContent = rows.length;
-        $("stat-pending").textContent = rows.filter((r) => !r.geocoded_at).length;
+        pendingCount = rows.filter((r) => !r.geocoded_at).length;
+        $("stat-pending").textContent = pendingCount;
 
         const options = $("street-options");
         options.innerHTML = "";
         streetsByName.forEach((_row, name) => options.append(new Option(name)));
       }
 
-      // Pone en el mapa la ubicación conocida de la calle.
-      async function selectStreet(name) {
+      // Pone en el mapa la ubicación guardada de la calle.
+      function selectStreet(name) {
         clearMarker();
 
-        let street = streetsByName.get(name);
-        if (!street) return;
-
-        if (!street.geocoded_at) {
-          setStatus("visit-status", "Localizando…");
-          try {
-            street = { ...street, ...(await geocodeAndStore(street)) };
-            streetsByName.set(name, street);
-          } catch (error) {
-            setStatus("visit-status", `Error al localizar: ${error.message}`, "error");
-            return;
-          }
-          setStatus("visit-status", "");
-        }
-
-        if (street.lat !== null && street.lat !== undefined) {
+        const street = streetsByName.get(name);
+        if (street?.lat !== null && street?.lat !== undefined) {
           setMarker(street.lat, street.lon, true);
+        }
+      }
+
+      // Calle elegida al azar (guardada en la base de datos) --------
+
+      function showSelected(name, selectedAt) {
+        const info = $("selected-info");
+        info.hidden = !name;
+        if (!name) return;
+
+        const date = new Date(selectedAt).toLocaleDateString("es-ES", {
+          day: "numeric",
+          month: "long",
+        });
+        info.textContent = `Calle elegida al azar el ${date}: ${name}`;
+      }
+
+      async function loadSelected() {
+        const { data, error } = await supabase
+          .from("selected_street")
+          .select("selected_at, streets (name)")
+          .maybeSingle();
+
+        if (error) return console.error(error);
+
+        const name = data?.streets?.name;
+        showSelected(name, data?.selected_at);
+
+        if (name && !$("street").value) {
+          $("street").value = name;
+          selectStreet(name);
         }
       }
 
@@ -580,7 +583,7 @@
       });
 
       $("random").addEventListener("click", async () => {
-        const { data, error } = await supabase.rpc("random_unvisited_street");
+        const { data, error } = await supabase.rpc("pick_random_street");
 
         if (error) {
           setStatus("visit-status", error.message, "error");
@@ -591,9 +594,10 @@
             "error",
           );
         } else {
-          $("street").value = data;
+          $("street").value = data.name;
           setStatus("visit-status", "");
-          selectStreet(data);
+          showSelected(data.name, data.selected_at);
+          selectStreet(data.name);
         }
       });
 
@@ -629,7 +633,7 @@
           "ok",
         );
         await loadStreets();
-        if (result.pending > 0) completePending();
+        if (result.pending > 0) geocodePending();
       }
 
       // "ABAD, CALLE" -> "Calle Abad" (igual que el Apps Script).
@@ -714,23 +718,20 @@
       }
 
       // Recorre las calles pendientes de geolocalizar, ≈1 por segundo.
-      let completing = false;
+      let geocoding = false;
 
-      async function completePending() {
-        const button = $("complete");
-        if (completing) {
-          completing = false;
-          return;
-        }
+      async function geocodePending() {
+        if (geocoding) return;
+        geocoding = true;
 
-        completing = true;
-        button.textContent = "⏸ Parar";
+        const button = $("refresh-streets");
+        button.disabled = true;
 
         let done = 0;
         let failed = 0;
 
         try {
-          while (completing) {
+          while (true) {
             const { data: batch, error, count } = await supabase
               .from("streets")
               .select("code, name", { count: "exact" })
@@ -742,7 +743,6 @@
             if (!batch.length) break;
 
             for (const street of batch) {
-              if (!completing) break;
               const started = Date.now();
               try {
                 await geocodeAndStore(street);
@@ -754,7 +754,7 @@
               }
               setStatus(
                 "streets-status",
-                `Geolocalizando: ${done} hechas, ${Math.max(count - done, 0)} pendientes…`,
+                `Geolocalizando calles nuevas: ${done} hechas, ${Math.max(count - done, 0)} pendientes…`,
               );
               await new Promise((r) =>
                 setTimeout(r, Math.max(0, 1100 - (Date.now() - started))),
@@ -766,47 +766,17 @@
 
           setStatus(
             "streets-status",
-            completing
-              ? `Listo: ${done} calles geolocalizadas.`
-              : `En pausa: ${done} calles geolocalizadas.`,
+            `Callejero actualizado: ${done} calles geolocalizadas.`,
             "ok",
           );
         } catch (error) {
           setStatus("streets-status", `Error: ${error.message}`, "error");
         } finally {
-          completing = false;
-          button.textContent = "📍 Completar ubicaciones";
+          geocoding = false;
+          button.disabled = false;
           loadStreets();
         }
       }
-
-      $("complete").addEventListener("click", completePending);
-
-      $("geocode").addEventListener("click", async () => {
-        const street = $("street").value.trim();
-        if (!street) {
-          setStatus("visit-status", "Escribe o elige una calle.", "error");
-          return;
-        }
-
-        setStatus("visit-status", "Buscando…");
-
-        try {
-          const result = await geocodeStreet(street);
-          if (!result) {
-            setStatus(
-              "visit-status",
-              "No se ha encontrado. Pulsa en el mapa para situarla.",
-              "error",
-            );
-            return;
-          }
-          setMarker(result.lat, result.lon, true);
-          setStatus("visit-status", "");
-        } catch (error) {
-          setStatus("visit-status", `Error al localizar: ${error.message}`, "error");
-        }
-      });
 
       // Guardar visita ------------------------------------------------
 
@@ -822,15 +792,6 @@
 
         const button = $("save");
         button.disabled = true;
-
-        // Si no se ha localizado a mano, se geocodifica como hacía el Sheet.
-        if (!marker) {
-          setStatus("visit-status", "Localizando…");
-          try {
-            const result = await geocodeStreet(street);
-            if (result) setMarker(result.lat, result.lon, true);
-          } catch {}
-        }
 
         const position = marker?.getLatLng();
 
@@ -864,6 +825,7 @@
         $("street").value = "";
         clearMarker();
         loadVisits();
+        loadSelected();
       });
 
       // Últimas visitas -----------------------------------------------
@@ -876,7 +838,7 @@
           })
           .order("visited_on", { ascending: false })
           .order("id", { ascending: false })
-          .limit(20);
+          .limit(5);
 
         const container = $("visits");
 
@@ -923,7 +885,7 @@
         });
       }
 
-      // Importación desde Google Sheets ------------------------------
+      // CSV ---------------------------------------------------------
 
       function parseCsv(text) {
         const rows = [];
@@ -963,99 +925,6 @@
         }
         return rows;
       }
-
-      async function fetchSheet(gid) {
-        const res = await fetch(
-          `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${gid}`,
-        );
-        if (!res.ok) throw new Error(`Google Sheets respondió ${res.status}`);
-        return parseCsv(await res.text());
-      }
-
-      // "10/12/2026" o "10/12/2026 18:03:00" -> "2026-12-10"
-      function sheetDateToIso(value) {
-        const match = String(value).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-        if (!match) return null;
-        const [, day, month, year] = match;
-        return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
-      }
-
-      function sheetNumber(value) {
-        const number = Number(String(value ?? "").trim().replace(",", "."));
-        return value !== "" && Number.isFinite(number) ? number : null;
-      }
-
-      $("import").addEventListener("click", async () => {
-        const button = $("import");
-        button.disabled = true;
-        setStatus("import-status", "Leyendo el spreadsheet…");
-
-        try {
-          const neighborhoods = (await fetchSheet(SHEET_NEIGHBORHOODS_GID))
-            .map(([district, neighborhood]) => ({
-              district: district?.trim(),
-              neighborhood: neighborhood?.trim(),
-            }))
-            .filter(
-              (row) =>
-                row.district &&
-                row.neighborhood &&
-                row.district.toLowerCase() !== "distrito",
-            );
-
-          const visited = (await fetchSheet(SHEET_VISITED_GID))
-            .map(([date, street, district, neighborhood, lat, lon]) => ({
-              visited_on: sheetDateToIso(date),
-              street: street?.trim(),
-              district: district?.trim(),
-              neighborhood: neighborhood?.trim(),
-              lat: sheetNumber(lat),
-              lon: sheetNumber(lon),
-            }))
-            .filter(
-              (row) =>
-                row.visited_on && row.street && row.district && row.neighborhood,
-            );
-
-          const skipped = [];
-          const seen = new Set();
-          const uniqueVisited = visited.filter((row) => {
-            if (seen.has(row.street)) {
-              skipped.push(row.street);
-              return false;
-            }
-            seen.add(row.street);
-            return true;
-          });
-
-          let result = await supabase
-            .from("neighborhoods")
-            .upsert(neighborhoods, { ignoreDuplicates: true });
-          if (result.error) throw result.error;
-
-          result = await supabase
-            .from("visited_streets")
-            .upsert(uniqueVisited, {
-              onConflict: "street",
-              ignoreDuplicates: true,
-            });
-          if (result.error) throw result.error;
-
-          setStatus(
-            "import-status",
-            `Importadas ${uniqueVisited.length} visitas y ${neighborhoods.length} barrios.` +
-              (skipped.length ? ` Duplicadas omitidas: ${skipped.join(", ")}.` : ""),
-            "ok",
-          );
-
-          loadNeighborhoods();
-          loadVisits();
-        } catch (error) {
-          setStatus("import-status", error.message, "error");
-        } finally {
-          button.disabled = false;
-        }
-      });
     </script>
   </body>
 </html>

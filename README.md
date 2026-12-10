@@ -4,8 +4,8 @@ Mapa de las calles de Granada visitadas. Web estática (GitHub Pages) con
 los datos en [Supabase](https://supabase.com) (Postgres + login).
 
 - `index.html`: mapa público, solo lectura.
-- `admin.html`: panel privado (calle aleatoria, marcar visita con
-  geolocalización, actualizar callejero, importar del spreadsheet antiguo).
+- `admin.html`: panel privado (calle aleatoria, marcar visita, actualizar
+  callejero).
 - `config.js`: URL y clave pública de Supabase.
 - `supabase/migrations/`: esquema de la base de datos y permisos (RLS).
 - `supabase/functions/refresh-streets/`: descarga el callejero de granada.org.
@@ -33,24 +33,24 @@ los datos en [Supabase](https://supabase.com) (Postgres + login).
 6. **Configurar la web**: rellena `config.js` con la *Project URL* y la
    *publishable key* (o *anon key*) de *Project Settings → API Keys*.
    Son públicas; lo que protege los datos son las políticas RLS.
-7. **Migrar los datos**: entra en `admin.html`, inicia sesión con el enlace
-   que te llega por email y pulsa **Importar** (copia "Calles visitadas" y
-   distritos/barrios del spreadsheet) y después
-   **Actualizar desde granada.org** (carga el callejero completo).
-
-Tras comprobar que todo está bien, el spreadsheet y el Apps Script ya no hacen
-falta (la sección de importación de `admin.html` se puede borrar).
+7. **Cargar el callejero**: entra en `admin.html`, inicia sesión con el
+   enlace que te llega por email y pulsa **Actualizar desde granada.org**.
 
 ## Callejero: ubicación
 
 «Actualizar desde granada.org» sincroniza por el código oficial de cada calle:
 solo las calles nuevas o renombradas quedan pendientes de geolocalizar; las
 demás conservan su ubicación, y las ya visitadas heredan la de la visita.
-Después el panel geolocaliza las pendientes con Photon (≈1 por segundo). Se
-puede parar y seguir más tarde con «Completar ubicaciones».
+Después el panel geolocaliza las pendientes con Photon (≈1 por segundo). Si se
+cierra la página a mitad, sigue sola la próxima vez que se abra el panel.
 
-Al elegir una calle (aleatoria o escrita) se coloca en el mapa; la posición se
-puede corregir antes de guardar la visita.
+Al elegir una calle (aleatoria o escrita) se coloca en el mapa con su ubicación
+guardada; la posición se puede corregir antes de guardar la visita.
+
+La calle elegida al azar se guarda en la base de datos (`selected_street`,
+solo visible para el admin), así que se puede elegir un día y visitarla otro,
+desde cualquier dispositivo. Se borra al marcarla como visitada o al elegir
+otra.
 
 ## Seguridad
 
