@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+
+    <title>Admin · Calles de Granada</title>
+
+    <link rel="icon" href="favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="logo.svg" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script src="config.js"></script>
+
+    <style>
+      :root {
+        --bg: #f3f4f6;
+        --border: #e5e7eb;
+        --text: #111827;
+        --muted: #6b7280;
+        --accent: #2563eb;
+        --danger: #dc2626;
+        --ok: #059669;
+        --shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
+      }
+
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: "Manrope", sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        padding: 16px;
+      }
+
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 4px;
+      }
+
+      header h1 {
+        font-size: 22px;
+      }
+
+      header a {
+        color: var(--accent);
+        font-size: 14px;
+        text-decoration: none;
+      }
+
+      .card {
+        padding: 20px;
+        border-radius: 20px;
+        background: white;
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow);
+      }
+
+      .card h2 {
+        margin-bottom: 14px;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      .row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+      }
+
+      .row > * {
+        flex: 1 1 180px;
+      }
+
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+
+      input,
+      select,
+      button {
+        padding: 11px 13px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: white;
+        font: inherit;
+        font-size: 15px;
+        color: var(--text);
+        outline: none;
+      }
+
+      input:focus,
+      select:focus {
+        border-color: var(--accent);
+      }
+
+      button {
+        cursor: pointer;
+        font-weight: 600;
+        flex: 0 0 auto;
+      }
+
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: white;
+      }
+
+      button.danger {
+        color: var(--danger);
+      }
+
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+
+      #map {
+        height: 320px;
+        margin: 10px 0;
+        border-radius: 16px;
+      }
+
+      .muted {
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .status {
+        min-height: 20px;
+        margin-top: 8px;
+        font-size: 14px;
+      }
+
+      .status.error {
+        color: var(--danger);
+      }
+
+      .status.ok {
+        color: var(--ok);
+      }
+
+      .visit {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 0;
+        border-top: 1px solid var(--border);
+      }
+
+      .visit:first-child {
+        border-top: none;
+      }
+
+      .visit-name {
+        font-weight: 600;
+      }
+
+      .visit button {
+        padding: 6px 10px;
+        font-size: 13px;
+      }
+
+      .stats {
+        display: flex;
+        gap: 24px;
+        margin-bottom: 12px;
+      }
+
+      .stat-number {
+        font-size: 28px;
+        font-weight: 700;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+
+  <body>
+    <main>
+      <header>
+        <h1>Calles de Granada · Admin</h1>
+        <div>
+          <a href="./">Ver web</a>
+          <button id="logout" hidden>Salir</button>
+        </div>
+      </header>
+
+      <!-- Login -->
+      <section class="card" id="login-card" hidden>
+        <h2>Acceso</h2>
+        <form id="login-form" class="row">
+          <input
+            id="login-email"
+            type="email"
+            placeholder="tu@email.com"
+            autocomplete="email"
+            required
+          />
+          <button class="primary" type="submit">Enviar enlace</button>
+        </form>
+        <p class="muted">Recibirás un enlace de acceso en tu correo.</p>
+        <div class="status" id="login-status"></div>
+      </section>
+
+      <section class="card" id="forbidden-card" hidden>
+        <h2>Sin permisos</h2>
+        <p>Esta cuenta no tiene acceso de administración.</p>
+      </section>
+
+      <div id="admin" hidden>
+        <!-- Nueva visita (antes filas 6 y 7 del Dashboard) -->
+        <section class="card">
+          <h2>Nueva visita</h2>
+
+          <div class="row">
+            <label>
+              Calle
+              <input id="street" list="street-options" autocomplete="off" />
+              <datalist id="street-options"></datalist>
+            </label>
+            <button id="random" type="button">🎲 Aleatoria</button>
+          </div>
+
+          <div class="row">
+            <label>
+              Distrito
+              <select id="district">
+                <option value="">—</option>
+              </select>
+            </label>
+            <label>
+              Barrio
+              <select id="neighborhood">
+                <option value="">—</option>
+              </select>
+            </label>
+            <label>
+              Fecha
+              <input id="date" type="date" />
+            </label>
+          </div>
+
+          <div class="row">
+            <button id="geocode" type="button">📍 Localizar en el mapa</button>
+          </div>
+
+          <div id="map"></div>
+          <p class="muted" id="coords">
+            Sin ubicación. Localiza la calle o pulsa en el mapa; puedes
+            arrastrar el marcador para ajustarla.
+          </p>
+
+          <div class="row" style="margin-top: 12px">
+            <button id="save" class="primary" type="button">
+              Marcar como visitada
+            </button>
+          </div>
+          <div class="status" id="visit-status"></div>
+        </section>
+
+        <!-- Últimas visitas -->
+        <section class="card">
+          <h2>Últimas visitas</h2>
+          <div id="visits" class="muted">Cargando…</div>
+        </section>
+
+        <!-- Callejero (antes fila 8 del Dashboard) -->
+        <section class="card">
+          <h2>Callejero</h2>
+          <div class="stats">
+            <div>
+              <div class="stat-number" id="stat-visited">–</div>
+              <div class="muted">visitadas</div>
+            </div>
+            <div>
+              <div class="stat-number" id="stat-total">–</div>
+              <div class="muted">calles en total</div>
+            </div>
+          </div>
+          <button id="refresh-streets" type="button">
+            🔄 Actualizar desde granada.org
+          </button>
+          <div class="status" id="streets-status"></div>
+        </section>
+
+        <!-- Importación única desde Google Sheets -->
+        <section class="card">
+          <h2>Importar desde Google Sheets</h2>
+          <p class="muted" style="margin-bottom: 10px">
+            Copia una sola vez las calles visitadas y los distritos/barrios del
+            spreadsheet antiguo. Las calles que ya existan en la base de datos
+            no se duplican.
+          </p>
+          <button id="import" type="button">Importar</button>
+          <div class="status" id="import-status"></div>
+        </section>
+      </div>
+    </main>
+
+    <script type="module">
+      import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+      const { supabaseUrl, supabaseKey } = window.CALLES_CONFIG;
+      const supabase = createClient(supabaseUrl, supabaseKey);
+
+      const SHEET_ID = "1h7uxX-RtPLLj_c_YT6EW5vgBvMPkgR7T88vmwvS6my4";
+      const SHEET_VISITED_GID = "0";
+      const SHEET_NEIGHBORHOODS_GID = "252475818";
+
+      const $ = (id) => document.getElementById(id);
+
+      function setStatus(id, text, kind = "") {
+        const el = $(id);
+        el.textContent = text;
+        el.className = `status ${kind}`;
+      }
+
+      function today() {
+        const d = new Date();
+        return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+          .toISOString()
+          .slice(0, 10);
+      }
+
+      // ----------------------------------------------------------
+      // Sesión
+      // ----------------------------------------------------------
+
+      let started = false;
+
+      async function showForSession(session) {
+        $("logout").hidden = !session;
+        $("login-card").hidden = !!session;
+
+        if (!session) {
+          $("admin").hidden = true;
+          $("forbidden-card").hidden = true;
+          return;
+        }
+
+        const { data: isAdmin } = await supabase.rpc("is_admin");
+
+        $("forbidden-card").hidden = !!isAdmin;
+        $("admin").hidden = !isAdmin;
+
+        if (isAdmin && !started) {
+          started = true;
+          startAdmin();
+        }
+      }
+
+      supabase.auth.onAuthStateChange((_event, session) => {
+        // Diferido para no llamar a Supabase dentro del callback.
+        setTimeout(() => showForSession(session), 0);
+      });
+
+      $("login-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        setStatus("login-status", "Enviando…");
+
+        const { error } = await supabase.auth.signInWithOtp({
+          email: $("login-email").value.trim(),
+          options: {
+            shouldCreateUser: false,
+            emailRedirectTo: location.origin + location.pathname,
+          },
+        });
+
+        if (error) {
+          setStatus("login-status", error.message, "error");
+        } else {
+          setStatus("login-status", "Revisa tu correo.", "ok");
+        }
+      });
+
+      $("logout").addEventListener("click", () => supabase.auth.signOut());
+
+      // ----------------------------------------------------------
+      // Panel
+      // ----------------------------------------------------------
+
+      let map;
+      let marker = null;
+      let districtMap = {};
+
+      function startAdmin() {
+        $("date").value = today();
+
+        map = L.map("map").setView([37.1773, -3.5986], 13);
+        L.tileLayer(
+          "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=cb1_3loa_1_ddc682f79ce82a3e1a489655",
+          {
+            attribution: "© OpenStreetMap © Carto",
+            subdomains: "abcd",
+            maxZoom: 19,
+          },
+        ).addTo(map);
+
+        map.on("click", (event) => setMarker(event.latlng.lat, event.latlng.lng));
+
+        loadNeighborhoods();
+        loadStreets();
+        loadVisits();
+      }
+
+      function setMarker(lat, lon, zoom = false) {
+        if (!marker) {
+          marker = L.marker([lat, lon], { draggable: true }).addTo(map);
+          marker.on("dragend", updateCoords);
+        } else {
+          marker.setLatLng([lat, lon]);
+        }
+
+        if (zoom) map.setView([lat, lon], 17);
+        updateCoords();
+      }
+
+      function clearMarker() {
+        if (marker) map.removeLayer(marker);
+        marker = null;
+        $("coords").textContent = "Sin ubicación.";
+      }
+
+      function updateCoords() {
+        const { lat, lng } = marker.getLatLng();
+        $("coords").textContent = `Ubicación: ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+      }
+
+      // Distritos y barrios ------------------------------------------
+
+      async function loadNeighborhoods() {
+        const { data, error } = await supabase
+          .from("neighborhoods")
+          .select("district, neighborhood")
+          .order("district")
+          .order("neighborhood");
+
+        if (error) return console.error(error);
+
+        districtMap = {};
+        data.forEach(({ district, neighborhood }) => {
+          (districtMap[district] ??= []).push(neighborhood);
+        });
+
+        fillSelect($("district"), Object.keys(districtMap));
+        fillSelect($("neighborhood"), []);
+      }
+
+      function fillSelect(select, values) {
+        select.innerHTML = '<option value="">—</option>';
+        values.forEach((value) => select.add(new Option(value, value)));
+      }
+
+      $("district").addEventListener("change", () => {
+        fillSelect($("neighborhood"), districtMap[$("district").value] ?? []);
+      });
+
+      // Callejero -----------------------------------------------------
+
+      async function loadStreets() {
+        // Supabase devuelve como máximo 1000 filas por petición: paginamos.
+        const names = [];
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await supabase
+            .from("streets")
+            .select("name")
+            .order("name")
+            .range(from, from + 999);
+
+          if (error) return console.error(error);
+          names.push(...data.map((row) => row.name));
+          if (data.length < 1000) break;
+        }
+
+        $("stat-total").textContent = names.length;
+
+        const options = $("street-options");
+        options.innerHTML = "";
+        names.forEach((name) => options.append(new Option(name)));
+      }
+
+      $("random").addEventListener("click", async () => {
+        const { data, error } = await supabase.rpc("random_unvisited_street");
+
+        if (error) {
+          setStatus("visit-status", error.message, "error");
+        } else if (!data) {
+          setStatus(
+            "visit-status",
+            "No quedan calles sin visitar (o el callejero está vacío).",
+            "error",
+          );
+        } else {
+          $("street").value = data;
+          clearMarker();
+          setStatus("visit-status", "");
+        }
+      });
+
+      $("refresh-streets").addEventListener("click", async () => {
+        const button = $("refresh-streets");
+        button.disabled = true;
+        setStatus("streets-status", "Descargando callejero…");
+
+        const { data, error } = await supabase.functions.invoke(
+          "refresh-streets",
+          { method: "POST" },
+        );
+
+        button.disabled = false;
+
+        if (error || data?.error) {
+          let message = data?.error || error.message;
+          try {
+            message = (await error.context.json()).error || message;
+          } catch {}
+          setStatus("streets-status", message, "error");
+          return;
+        }
+
+        setStatus("streets-status", `${data.count} calles cargadas.`, "ok");
+        loadStreets();
+      });
+
+      // Geocodificación (Photon, igual que el Apps Script) -----------
+
+      async function geocodeStreet(street) {
+        const res = await fetch(
+          `https://photon.komoot.io/api/?q=${encodeURIComponent(
+            `${street}, Granada, España`,
+          )}&limit=10&bbox=-3.65,37.14,-3.55,37.22`,
+        );
+        const { features = [] } = await res.json();
+
+        const feature =
+          features.find((f) => {
+            const p = f.properties || {};
+            return p.osm_key === "highway" || p.osm_value === "street";
+          }) || features[0];
+
+        if (!feature) return null;
+        const [lon, lat] = feature.geometry.coordinates;
+        return { lat, lon };
+      }
+
+      $("geocode").addEventListener("click", async () => {
+        const street = $("street").value.trim();
+        if (!street) {
+          setStatus("visit-status", "Escribe o elige una calle.", "error");
+          return;
+        }
+
+        setStatus("visit-status", "Buscando…");
+
+        try {
+          const result = await geocodeStreet(street);
+          if (!result) {
+            setStatus(
+              "visit-status",
+              "No se ha encontrado. Pulsa en el mapa para situarla.",
+              "error",
+            );
+            return;
+          }
+          setMarker(result.lat, result.lon, true);
+          setStatus("visit-status", "");
+        } catch (error) {
+          setStatus("visit-status", `Error al localizar: ${error.message}`, "error");
+        }
+      });
+
+      // Guardar visita ------------------------------------------------
+
+      $("save").addEventListener("click", async () => {
+        const street = $("street").value.trim();
+        const district = $("district").value;
+        const neighborhood = $("neighborhood").value;
+
+        if (!street || !district || !neighborhood) {
+          setStatus("visit-status", "Faltan calle, distrito o barrio.", "error");
+          return;
+        }
+
+        const button = $("save");
+        button.disabled = true;
+
+        // Si no se ha localizado a mano, se geocodifica como hacía el Sheet.
+        if (!marker) {
+          setStatus("visit-status", "Localizando…");
+          try {
+            const result = await geocodeStreet(street);
+            if (result) setMarker(result.lat, result.lon, true);
+          } catch {}
+        }
+
+        const position = marker?.getLatLng();
+
+        const { error } = await supabase.from("visited_streets").insert({
+          visited_on: $("date").value || today(),
+          street,
+          district,
+          neighborhood,
+          lat: position?.lat ?? null,
+          lon: position?.lng ?? null,
+        });
+
+        button.disabled = false;
+
+        if (error) {
+          setStatus(
+            "visit-status",
+            error.code === "23505" ? "Esa calle ya está marcada." : error.message,
+            "error",
+          );
+          return;
+        }
+
+        setStatus(
+          "visit-status",
+          position
+            ? `«${street}» guardada.`
+            : `«${street}» guardada sin ubicación.`,
+          "ok",
+        );
+        $("street").value = "";
+        clearMarker();
+        loadVisits();
+      });
+
+      // Últimas visitas -----------------------------------------------
+
+      async function loadVisits() {
+        const { data, error, count } = await supabase
+          .from("visited_streets")
+          .select("id, visited_on, street, district, neighborhood, lat", {
+            count: "exact",
+          })
+          .order("visited_on", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(20);
+
+        const container = $("visits");
+
+        if (error) {
+          container.textContent = error.message;
+          return;
+        }
+
+        $("stat-visited").textContent = count ?? data.length;
+
+        container.innerHTML = "";
+        if (!data.length) container.textContent = "Todavía no hay visitas.";
+
+        data.forEach((visit) => {
+          const item = document.createElement("div");
+          item.className = "visit";
+
+          const info = document.createElement("div");
+          const name = document.createElement("div");
+          name.className = "visit-name";
+          name.textContent = visit.street;
+          const meta = document.createElement("div");
+          meta.className = "muted";
+          meta.textContent = `${visit.visited_on} · ${visit.district} · ${visit.neighborhood}${
+            visit.lat === null ? " · sin ubicación" : ""
+          }`;
+          info.append(name, meta);
+
+          const remove = document.createElement("button");
+          remove.className = "danger";
+          remove.textContent = "Borrar";
+          remove.addEventListener("click", async () => {
+            if (!confirm(`¿Borrar «${visit.street}»?`)) return;
+            const { error } = await supabase
+              .from("visited_streets")
+              .delete()
+              .eq("id", visit.id);
+            if (error) alert(error.message);
+            loadVisits();
+          });
+
+          item.append(info, remove);
+          container.append(item);
+        });
+      }
+
+      // Importación desde Google Sheets ------------------------------
+
+      function parseCsv(text) {
+        const rows = [];
+        let row = [];
+        let field = "";
+        let quoted = false;
+
+        for (let i = 0; i < text.length; i++) {
+          const c = text[i];
+          if (quoted) {
+            if (c === '"' && text[i + 1] === '"') {
+              field += '"';
+              i++;
+            } else if (c === '"') {
+              quoted = false;
+            } else {
+              field += c;
+            }
+          } else if (c === '"') {
+            quoted = true;
+          } else if (c === ",") {
+            row.push(field);
+            field = "";
+          } else if (c === "\n" || c === "\r") {
+            if (c === "\r" && text[i + 1] === "\n") i++;
+            row.push(field);
+            rows.push(row);
+            row = [];
+            field = "";
+          } else {
+            field += c;
+          }
+        }
+        if (field !== "" || row.length) {
+          row.push(field);
+          rows.push(row);
+        }
+        return rows;
+      }
+
+      async function fetchSheet(gid) {
+        const res = await fetch(
+          `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${gid}`,
+        );
+        if (!res.ok) throw new Error(`Google Sheets respondió ${res.status}`);
+        return parseCsv(await res.text());
+      }
+
+      // "10/12/2026" o "10/12/2026 18:03:00" -> "2026-12-10"
+      function sheetDateToIso(value) {
+        const match = String(value).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+        if (!match) return null;
+        const [, day, month, year] = match;
+        return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+      }
+
+      function sheetNumber(value) {
+        const number = Number(String(value ?? "").trim().replace(",", "."));
+        return value !== "" && Number.isFinite(number) ? number : null;
+      }
+
+      $("import").addEventListener("click", async () => {
+        const button = $("import");
+        button.disabled = true;
+        setStatus("import-status", "Leyendo el spreadsheet…");
+
+        try {
+          const neighborhoods = (await fetchSheet(SHEET_NEIGHBORHOODS_GID))
+            .map(([district, neighborhood]) => ({
+              district: district?.trim(),
+              neighborhood: neighborhood?.trim(),
+            }))
+            .filter(
+              (row) =>
+                row.district &&
+                row.neighborhood &&
+                row.district.toLowerCase() !== "distrito",
+            );
+
+          const visited = (await fetchSheet(SHEET_VISITED_GID))
+            .map(([date, street, district, neighborhood, lat, lon]) => ({
+              visited_on: sheetDateToIso(date),
+              street: street?.trim(),
+              district: district?.trim(),
+              neighborhood: neighborhood?.trim(),
+              lat: sheetNumber(lat),
+              lon: sheetNumber(lon),
+            }))
+            .filter(
+              (row) =>
+                row.visited_on && row.street && row.district && row.neighborhood,
+            );
+
+          const skipped = [];
+          const seen = new Set();
+          const uniqueVisited = visited.filter((row) => {
+            if (seen.has(row.street)) {
+              skipped.push(row.street);
+              return false;
+            }
+            seen.add(row.street);
+            return true;
+          });
+
+          let result = await supabase
+            .from("neighborhoods")
+            .upsert(neighborhoods, { ignoreDuplicates: true });
+          if (result.error) throw result.error;
+
+          result = await supabase
+            .from("visited_streets")
+            .upsert(uniqueVisited, {
+              onConflict: "street",
+              ignoreDuplicates: true,
+            });
+          if (result.error) throw result.error;
+
+          setStatus(
+            "import-status",
+            `Importadas ${uniqueVisited.length} visitas y ${neighborhoods.length} barrios.` +
+              (skipped.length ? ` Duplicadas omitidas: ${skipped.join(", ")}.` : ""),
+            "ok",
+          );
+
+          loadNeighborhoods();
+          loadVisits();
+        } catch (error) {
+          setStatus("import-status", error.message, "error");
+        } finally {
+          button.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>
