@@ -23,6 +23,9 @@
     />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
+    <!-- Configuración de Supabase -->
+    <script src="config.js"></script>
+
     <style>
       :root {
         --bg: #f3f4f6;
@@ -445,40 +448,21 @@
       }
 
       // ------------------------------------------------------------
-      // Google Sheets
-      //
-      // Hoja principal:
-      // A = fecha
-      // B = calle
-      // C = distrito
-      // D = barrio
-      // E = latitud
-      // F = longitud
+      // Supabase (API REST, solo lectura pública)
       // ------------------------------------------------------------
 
-      async function fetchCSV(gid) {
-        const res = await fetch(
-          `https://docs.google.com/spreadsheets/d/1h7uxX-RtPLLj_c_YT6EW5vgBvMPkgR7T88vmwvS6my4/export?format=csv&gid=${gid}`,
-        );
+      async function fetchTable(path) {
+        const { supabaseUrl, supabaseKey } = window.CALLES_CONFIG;
+
+        const res = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
+          headers: { apikey: supabaseKey },
+        });
 
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
 
-        return res.text();
-      }
-
-      // Parser sencillo para el CSV de Google Sheets
-      function parseCSV(text) {
-        return text
-          .trim()
-          .split("\n")
-          .map((line) =>
-            (line.match(/(".*?"|[^",]+)(?=\s*,|\s*$)/g) || []).map(
-              (value) =>
-                value.trim().replace(/^"|"$/g, ""),
-            ),
-          );
+        return res.json();
       }
 
       // ------------------------------------------------------------
@@ -488,7 +472,7 @@
       function formatDate(date) {
         if (!date) return "";
 
-        const [day, month, year] = date.split("/");
+        const [year, month, day] = date.split("-");
 
         if (!day || !month || !year) {
           return date;
@@ -524,9 +508,11 @@
       // ------------------------------------------------------------
 
       async function loadDistricts() {
-        const csv = await fetchCSV("252475818");
+        const data = await fetchTable(
+          "neighborhoods?select=district,neighborhood",
+        );
 
-        parseCSV(csv).forEach(([district, neighborhood]) => {
+        data.forEach(({ district, neighborhood }) => {
           if (!district || !neighborhood) return;
 
           districtMap[district] ??= [];
@@ -594,7 +580,6 @@
             return;
           }
 
-          // Las coordenadas vienen directamente de Google Sheets.
           const lat = parseCoordinate(row.lat);
           const lon = parseCoordinate(row.lon);
 
@@ -727,35 +712,14 @@
         try {
           await loadDistricts();
 
-          // Cargamos la hoja principal
-          const csv = await fetchCSV("0");
-
-          /*
-           * Estructura de la hoja principal:
-           *
-           * A → fecha
-           * B → calle
-           * C → distrito
-           * D → barrio
-           * E → latitud
-           * F → longitud
-           */
-
-          rows = parseCSV(csv)
-            .map(([date, street, district, neighborhood, lat, lon]) => ({
-              date,
-              street,
-              district,
-              neighborhood,
-              lat,
-              lon,
-            }))
-            .filter((row) => row.street && row.district && row.neighborhood)
-            .sort((a, b) => {
-              const [dayA, monthA, yearA] = a.date.split("/");
-              const [dayB, monthB, yearB] = b.date.split("/");
-              return new Date(yearB, monthB - 1, dayB) - new Date(yearA, monthA - 1, dayA);
-            });
+          // Cargamos las calles visitadas, de más reciente a más antigua
+          rows = (
+            await fetchTable(
+              "visited_streets?select=visited_on,street,district,neighborhood,lat,lon&order=visited_on.desc,id.desc",
+            )
+          )
+            .map((row) => ({ ...row, date: row.visited_on }))
+            .filter((row) => row.street && row.district && row.neighborhood);
 
           // Eventos de los filtros
           districtFilter.addEventListener(
