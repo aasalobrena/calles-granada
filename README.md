@@ -36,16 +36,25 @@ los datos en [Supabase](https://supabase.com) (Postgres + login).
 7. **Cargar el callejero**: entra en `admin.html`, inicia sesión con el
    enlace que te llega por email y pulsa **Actualizar desde granada.org**.
 
-## Callejero: ubicación
+## Callejero y visitas
+
+Todos los datos de una calle (nombre, distrito, barrio y ubicación) están solo
+en el callejero (tabla `streets`). Una visita solo guarda la fecha y el código
+de la calle. La web pública lo lee todo junto con la vista `visits`.
 
 «Actualizar desde granada.org» sincroniza por el código oficial de cada calle:
-solo las calles nuevas o renombradas quedan pendientes de geolocalizar; las
-demás conservan su ubicación, y las ya visitadas heredan la de la visita.
+solo las calles nuevas (y las renombradas sin visitar) quedan pendientes de
+geolocalizar; las demás conservan sus datos. Si granada.org quita una calle ya
+visitada, no se borra: queda marcada como retirada (`removed_at`), sigue en el
+mapa y deja de salir en el panel y en la calle aleatoria.
+
 Después el panel geolocaliza las pendientes con Photon (≈1 por segundo). Si se
 cierra la página a mitad, sigue sola la próxima vez que se abra el panel.
 
 Al elegir una calle (aleatoria o escrita) se coloca en el mapa con su ubicación
-guardada; la posición se puede corregir antes de guardar la visita.
+y se rellenan su distrito y barrio si ya se asignaron. El distrito y el barrio
+se guardan en la calle al momento de elegirlos; la ubicación, al marcarla como
+visitada (se puede corregir antes en el mapa).
 
 La calle elegida al azar se guarda en la base de datos (`selected_street`,
 solo visible para el admin), así que se puede elegir un día y visitarla otro,

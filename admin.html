@@ -438,10 +438,9 @@
 
         map.on("click", (event) => setMarker(event.latlng.lat, event.latlng.lng));
 
-        loadNeighborhoods();
         loadVisits();
 
-        await loadStreets();
+        await Promise.all([loadNeighborhoods(), loadStreets()]);
         await loadSelected();
 
         // Si quedaron calles sin geolocalizar (p. ej. se cerró la página a
@@ -499,6 +498,7 @@
 
       $("district").addEventListener("change", () => {
         fillSelect($("neighborhood"), districtMap[$("district").value] ?? []);
+        saveStreetArea();
       });
 
       // Callejero -----------------------------------------------------
@@ -512,7 +512,8 @@
         for (let from = 0; ; from += 1000) {
           const { data, error } = await supabase
             .from("streets")
-            .select("code, name, lat, lon, geocoded_at")
+            .select("code, name, lat, lon, geocoded_at, district, neighborhood")
+            .is("removed_at", null)
             .order("name")
             .order("code")
             .range(from, from + 999);
@@ -536,7 +537,8 @@
         streetsByName.forEach((_row, name) => options.append(new Option(name)));
       }
 
-      // Pone en el mapa la ubicación guardada de la calle.
+      // Pone en el mapa la ubicación guardada de la calle y rellena su
+      // distrito y barrio si ya se le asignaron.
       function selectStreet(name) {
         clearMarker();
 
@@ -544,7 +546,44 @@
         if (street?.lat !== null && street?.lat !== undefined) {
           setMarker(street.lat, street.lon, true);
         }
+
+        const district = street?.district ?? "";
+        $("district").value = district;
+        fillSelect($("neighborhood"), districtMap[district] ?? []);
+        $("neighborhood").value = street?.neighborhood ?? "";
       }
+
+      // Guarda en el callejero el distrito y barrio elegidos para la calle.
+      async function saveStreetArea() {
+        const name = $("street").value.trim();
+        const street = streetsByName.get(name);
+        if (!street) return;
+
+        const area = {
+          district: $("district").value || null,
+          neighborhood: $("neighborhood").value || null,
+        };
+        if (
+          area.district === street.district &&
+          area.neighborhood === street.neighborhood
+        ) {
+          return;
+        }
+
+        const { error } = await supabase
+          .from("streets")
+          .update(area)
+          .eq("code", street.code);
+
+        if (error) {
+          setStatus("visit-status", error.message, "error");
+          return;
+        }
+
+        Object.assign(street, area);
+      }
+
+      $("neighborhood").addEventListener("change", saveStreetArea);
 
       // Calle elegida al azar (guardada en la base de datos) --------
 
@@ -629,7 +668,7 @@
         setStatus(
           "streets-status",
           `${result.total} calles: ${result.added} nuevas, ${result.renamed} renombradas, ` +
-            `${result.removed} eliminadas. ${result.pending} por geolocalizar.`,
+            `${result.removed} eliminadas, ${result.retired ?? 0} retiradas (visitadas, se conservan). ${result.pending} por geolocalizar.`,
           "ok",
         );
         await loadStreets();
@@ -736,6 +775,7 @@
               .from("streets")
               .select("code, name", { count: "exact" })
               .is("geocoded_at", null)
+              .is("removed_at", null)
               .order("code")
               .limit(50);
 
@@ -790,19 +830,40 @@
           return;
         }
 
+        if (!streetsByName.has(street)) {
+          setStatus("visit-status", "Esa calle no está en el callejero.", "error");
+          return;
+        }
+
         const button = $("save");
         button.disabled = true;
 
         const position = marker?.getLatLng();
 
-        const { error } = await supabase.from("visited_streets").insert({
+        const row = streetsByName.get(street);
+
+        // La visita solo guarda la fecha y la calle; distrito, barrio y
+        // ubicación se guardan en la calle.
+        let { error } = await supabase.from("visited_streets").insert({
           visited_on: $("date").value || today(),
-          street,
-          district,
-          neighborhood,
-          lat: position?.lat ?? null,
-          lon: position?.lng ?? null,
+          street_code: row.code,
         });
+
+        if (!error) {
+          const update = { district, neighborhood };
+          if (position) {
+            Object.assign(update, {
+              lat: position.lat,
+              lon: position.lng,
+              geocoded_at: new Date().toISOString(),
+            });
+          }
+          ({ error } = await supabase
+            .from("streets")
+            .update(update)
+            .eq("code", row.code));
+          if (!error) Object.assign(row, update);
+        }
 
         button.disabled = false;
 
@@ -832,7 +893,7 @@
 
       async function loadVisits() {
         const { data, error, count } = await supabase
-          .from("visited_streets")
+          .from("visits")
           .select("id, visited_on, street, district, neighborhood, lat", {
             count: "exact",
           })
@@ -862,7 +923,7 @@
           name.textContent = visit.street;
           const meta = document.createElement("div");
           meta.className = "muted";
-          meta.textContent = `${visit.visited_on} · ${visit.district} · ${visit.neighborhood}${
+          meta.textContent = `${visit.visited_on} · ${visit.district ?? "—"} · ${visit.neighborhood ?? "—"}${
             visit.lat === null ? " · sin ubicación" : ""
           }`;
           info.append(name, meta);

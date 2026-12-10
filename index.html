@@ -715,7 +715,7 @@
           // Cargamos las calles visitadas, de más reciente a más antigua
           rows = (
             await fetchTable(
-              "visited_streets?select=visited_on,street,district,neighborhood,lat,lon&order=visited_on.desc,id.desc",
+              "visits?select=visited_on,street,district,neighborhood,lat,lon&order=visited_on.desc,id.desc",
             )
           )
             .map((row) => ({ ...row, date: row.visited_on }))
