@@ -1,6 +1,7 @@
-// Edge Function: descarga el callejero oficial de granada.org y sustituye
-// la tabla "streets". Solo la puede ejecutar un administrador: la comprobación
-// la hace la función SQL replace_streets() con el token del usuario.
+// Edge Function: descarga el callejero oficial de granada.org y sincroniza
+// la tabla "streets" (solo cambian las calles nuevas o renombradas). Solo la
+// puede ejecutar un administrador: la comprobación la hace la función SQL
+// sync_streets() con el token del usuario.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -116,18 +117,17 @@ Deno.serve(async (req) => {
 
   const text = new TextDecoder("iso-8859-1").decode(await res.arrayBuffer());
 
-  const names = parseCsv(text)
+  // Columnas: "Calle", "Código", "Entidad de población"
+  const items = parseCsv(text)
     .slice(1)
-    .filter((row) => row[0] && row[0].trim() !== "")
-    .map((row) => formatStreet(row[0]));
+    .filter((row) => row[0]?.trim() && row[1]?.trim())
+    .map((row) => ({ code: row[1].trim(), name: formatStreet(row[0]) }));
 
-  const { data: count, error } = await supabase.rpc("replace_streets", {
-    names,
-  });
+  const { data, error } = await supabase.rpc("sync_streets", { items });
 
   if (error) {
     return json({ error: error.message }, 500);
   }
 
-  return json({ count });
+  return json(data);
 });
