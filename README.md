@@ -47,6 +47,11 @@ cierra la página a mitad, sigue sola la próxima vez que se abra el panel.
 Al elegir una calle (aleatoria o escrita) se coloca en el mapa con su ubicación
 guardada; la posición se puede corregir antes de guardar la visita.
 
+El distrito y el barrio se guardan en la calle (tabla `streets`), no en la
+visita: al asignarlos en el panel se guardan al momento y vuelven a aparecer
+cada vez que se elige esa calle. La web pública los lee con la vista `visits`
+(visitas + distrito y barrio de su calle).
+
 La calle elegida al azar se guarda en la base de datos (`selected_street`,
 solo visible para el admin), así que se puede elegir un día y visitarla otro,
 desde cualquier dispositivo. Se borra al marcarla como visitada o al elegir
