@@ -61,9 +61,23 @@ solo visible para el admin), así que se puede elegir un día y visitarla otro,
 desde cualquier dispositivo. Se borra al marcarla como visitada o al elegir
 otra.
 
+## Fotos de las placas
+
+Al marcar una calle como visitada se puede adjuntar la foto de su placa
+(«📷 Foto de la placa»; en el móvil abre la galería o la cámara). En
+«Visitas» se puede buscar cualquier calle ya visitada para añadirle o
+cambiarle la foto.
+
+La foto se redimensiona (1600 px de lado mayor) y se comprime a JPEG en el
+navegador antes de subirla, así que ocupa ≈200-400 KB y pierde los metadatos
+(incluida la ubicación GPS). Se guarda en el bucket público `street-photos` de
+Supabase Storage y la web pública la muestra en el popup de la chincheta.
+
 ## Seguridad
 
 - Cualquiera puede **leer** calles visitadas, barrios y callejero.
+- Cualquiera puede **ver** una foto de placa (bucket público), pero no
+  listar el bucket.
 - Solo los usuarios de la tabla `admins` pueden **escribir** o usar las
   funciones de administración (comprobado en la base de datos con RLS y en
   `is_admin()`, no solo en la web).

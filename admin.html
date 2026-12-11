@@ -209,6 +209,64 @@
         font-weight: 700;
       }
 
+      .photo-picker {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-top: 12px;
+      }
+
+      .photo-button {
+        display: inline-flex;
+        flex-direction: row;
+        align-items: center;
+        padding: 11px 13px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: white;
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--text);
+        cursor: pointer;
+      }
+
+      .photo-button input {
+        display: none;
+      }
+
+      .photo-thumb {
+        width: 56px;
+        height: 56px;
+        flex-shrink: 0;
+        border-radius: 10px;
+        object-fit: cover;
+        border: 1px solid var(--border);
+        background: var(--bg);
+      }
+
+      .visit-main {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .visit-actions {
+        display: flex;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .visit-actions .photo-button {
+        padding: 6px 10px;
+        font-size: 13px;
+      }
+
+      #visits-search {
+        width: 100%;
+        margin-bottom: 8px;
+      }
+
       [hidden] {
         display: none !important;
       }
@@ -287,6 +345,15 @@
             arrastrar el marcador para ajustarla.
           </p>
 
+          <div class="photo-picker">
+            <label class="photo-button">
+              📷 Foto de la placa
+              <input id="photo" type="file" accept="image/*" />
+            </label>
+            <img id="photo-preview" class="photo-thumb" alt="" hidden />
+            <button id="photo-clear" type="button" hidden>Quitar</button>
+          </div>
+
           <div class="row" style="margin-top: 12px">
             <button id="save" class="primary" type="button">
               Marcar como visitada
@@ -297,7 +364,13 @@
 
         <!-- Últimas visitas -->
         <section class="card">
-          <h2>Últimas visitas</h2>
+          <h2>Visitas</h2>
+          <input
+            id="visits-search"
+            type="search"
+            placeholder="Buscar calle visitada (para añadir o cambiar su foto)"
+            autocomplete="off"
+          />
           <div id="visits" class="muted">Cargando…</div>
         </section>
 
@@ -844,10 +917,14 @@
 
         // La visita solo guarda la fecha y la calle; distrito, barrio y
         // ubicación se guardan en la calle.
-        let { error } = await supabase.from("visited_streets").insert({
-          visited_on: $("date").value || today(),
-          street_code: row.code,
-        });
+        let { data: visit, error } = await supabase
+          .from("visited_streets")
+          .insert({
+            visited_on: $("date").value || today(),
+            street_code: row.code,
+          })
+          .select("id")
+          .single();
 
         if (!error) {
           const update = { district, neighborhood };
@@ -865,6 +942,18 @@
           if (!error) Object.assign(row, update);
         }
 
+        // La foto se sube después de guardar la visita: si falla, la visita
+        // queda guardada y la foto se puede añadir luego desde «Visitas».
+        let photoError = null;
+        if (!error && pendingPhoto) {
+          setStatus("visit-status", "Subiendo foto…");
+          try {
+            await uploadVisitPhoto(visit.id, row.code, pendingPhoto);
+          } catch (e) {
+            photoError = e;
+          }
+        }
+
         button.disabled = false;
 
         if (error) {
@@ -876,30 +965,168 @@
           return;
         }
 
-        setStatus(
-          "visit-status",
-          position
-            ? `«${street}» guardada.`
-            : `«${street}» guardada sin ubicación.`,
-          "ok",
-        );
+        if (photoError) {
+          setStatus(
+            "visit-status",
+            `«${street}» guardada, pero la foto no se pudo subir (${photoError.message}). Puedes añadirla en «Visitas».`,
+            "error",
+          );
+        } else {
+          setStatus(
+            "visit-status",
+            `«${street}» guardada${position ? "" : " sin ubicación"}${
+              pendingPhoto ? " con foto" : ""
+            }.`,
+            "ok",
+          );
+        }
         $("street").value = "";
+        setPendingPhoto(null);
         clearMarker();
         loadVisits();
         loadSelected();
       });
 
-      // Últimas visitas -----------------------------------------------
+      // Fotos de las placas -----------------------------------------
+
+      const PHOTO_BUCKET = "street-photos";
+      // Lado mayor de la foto guardada: suficiente para leer la placa y
+      // pesa ≈200-400 KB en JPEG.
+      const PHOTO_MAX_SIDE = 1600;
+      const PHOTO_QUALITY = 0.8;
+
+      function photoUrl(path) {
+        return supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path).data
+          .publicUrl;
+      }
+
+      // Redimensiona y comprime la foto en el navegador (JPEG). El navegador
+      // ya aplica la orientación EXIF al decodificarla, y al redibujarla se
+      // pierden los metadatos (incluida la ubicación GPS de la foto).
+      async function compressPhoto(file) {
+        const url = URL.createObjectURL(file);
+        try {
+          const img = new Image();
+          img.src = url;
+          try {
+            await img.decode();
+          } catch {
+            throw new Error(
+              "Este navegador no puede leer esa imagen (¿HEIC?). Prueba con JPEG.",
+            );
+          }
+
+          const scale = Math.min(
+            1,
+            PHOTO_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight),
+          );
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.naturalWidth * scale);
+          canvas.height = Math.round(img.naturalHeight * scale);
+
+          const ctx = canvas.getContext("2d");
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          const blob = await new Promise((resolve) =>
+            canvas.toBlob(resolve, "image/jpeg", PHOTO_QUALITY),
+          );
+          if (!blob) throw new Error("No se pudo comprimir la imagen.");
+          return blob;
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+
+      // Sube la foto de una visita y borra la anterior si la había.
+      async function uploadVisitPhoto(visitId, streetCode, blob, oldPath = null) {
+        const safeCode = String(streetCode).replace(/[^\w-]/g, "_");
+        const path = `${safeCode}/${Date.now()}.jpg`;
+
+        const { error: uploadError } = await supabase.storage
+          .from(PHOTO_BUCKET)
+          .upload(path, blob, {
+            contentType: "image/jpeg",
+            cacheControl: "31536000",
+          });
+        if (uploadError) throw uploadError;
+
+        const { error } = await supabase
+          .from("visited_streets")
+          .update({ photo_path: path })
+          .eq("id", visitId);
+        if (error) {
+          await supabase.storage.from(PHOTO_BUCKET).remove([path]);
+          throw error;
+        }
+
+        if (oldPath) await supabase.storage.from(PHOTO_BUCKET).remove([oldPath]);
+        return path;
+      }
+
+      // Foto elegida para la nueva visita (ya comprimida).
+      let pendingPhoto = null;
+      let pendingPhotoUrl = null;
+
+      function setPendingPhoto(blob) {
+        pendingPhoto = blob;
+        if (pendingPhotoUrl) URL.revokeObjectURL(pendingPhotoUrl);
+        pendingPhotoUrl = blob ? URL.createObjectURL(blob) : null;
+
+        $("photo-preview").hidden = !blob;
+        $("photo-clear").hidden = !blob;
+        if (blob) $("photo-preview").src = pendingPhotoUrl;
+        else $("photo-preview").removeAttribute("src");
+      }
+
+      $("photo").addEventListener("change", async (event) => {
+        const file = event.target.files[0];
+        event.target.value = "";
+        if (!file) return;
+
+        setStatus("visit-status", "Preparando foto…");
+        try {
+          setPendingPhoto(await compressPhoto(file));
+          setStatus(
+            "visit-status",
+            `Foto lista (${Math.round(pendingPhoto.size / 1024)} KB). Se subirá al marcar la calle como visitada.`,
+          );
+        } catch (error) {
+          setStatus("visit-status", error.message, "error");
+        }
+      });
+
+      $("photo-clear").addEventListener("click", () => {
+        setPendingPhoto(null);
+        setStatus("visit-status", "");
+      });
+
+      // Visitas -------------------------------------------------------
+
+      let visitsSearchTimer;
+      $("visits-search").addEventListener("input", () => {
+        clearTimeout(visitsSearchTimer);
+        visitsSearchTimer = setTimeout(loadVisits, 300);
+      });
 
       async function loadVisits() {
-        const { data, error, count } = await supabase
+        const search = $("visits-search").value.trim();
+
+        let query = supabase
           .from("visits")
-          .select("id, visited_on, street, district, neighborhood, lat", {
-            count: "exact",
-          })
+          .select(
+            "id, visited_on, street, street_code, district, neighborhood, lat, photo_path",
+            { count: "exact" },
+          )
           .order("visited_on", { ascending: false })
           .order("id", { ascending: false })
-          .limit(5);
+          .limit(search ? 20 : 5);
+
+        if (search) {
+          query = query.ilike("street", `%${search.replace(/[%_\\]/g, "\\$&")}%`);
+        }
+
+        const { data, error, count } = await query;
 
         const container = $("visits");
 
@@ -908,14 +1135,34 @@
           return;
         }
 
-        $("stat-visited").textContent = count ?? data.length;
+        if (!search) $("stat-visited").textContent = count ?? data.length;
 
         container.innerHTML = "";
-        if (!data.length) container.textContent = "Todavía no hay visitas.";
+        if (!data.length) {
+          container.textContent = search
+            ? "Ninguna calle visitada coincide."
+            : "Todavía no hay visitas.";
+        }
 
         data.forEach((visit) => {
           const item = document.createElement("div");
           item.className = "visit";
+
+          const main = document.createElement("div");
+          main.className = "visit-main";
+
+          if (visit.photo_path) {
+            const link = document.createElement("a");
+            link.href = photoUrl(visit.photo_path);
+            link.target = "_blank";
+            const thumb = document.createElement("img");
+            thumb.className = "photo-thumb";
+            thumb.loading = "lazy";
+            thumb.alt = `Placa de ${visit.street}`;
+            thumb.src = link.href;
+            link.append(thumb);
+            main.append(link);
+          }
 
           const info = document.createElement("div");
           const name = document.createElement("div");
@@ -925,8 +1172,38 @@
           meta.className = "muted";
           meta.textContent = `${visit.visited_on} · ${visit.district ?? "—"} · ${visit.neighborhood ?? "—"}${
             visit.lat === null ? " · sin ubicación" : ""
-          }`;
+          }${visit.photo_path ? "" : " · sin foto"}`;
           info.append(name, meta);
+          main.append(info);
+
+          const actions = document.createElement("div");
+          actions.className = "visit-actions";
+
+          // Añadir o cambiar la foto de una visita ya guardada.
+          const photoLabel = document.createElement("label");
+          photoLabel.className = "photo-button";
+          photoLabel.textContent = visit.photo_path ? "📷 Cambiar" : "📷 Foto";
+          const photoInput = document.createElement("input");
+          photoInput.type = "file";
+          photoInput.accept = "image/*";
+          photoInput.addEventListener("change", async () => {
+            const file = photoInput.files[0];
+            if (!file) return;
+            photoLabel.firstChild.textContent = "Subiendo…";
+            try {
+              const blob = await compressPhoto(file);
+              await uploadVisitPhoto(
+                visit.id,
+                visit.street_code,
+                blob,
+                visit.photo_path,
+              );
+            } catch (error) {
+              alert(`No se pudo subir la foto: ${error.message}`);
+            }
+            loadVisits();
+          });
+          photoLabel.append(photoInput);
 
           const remove = document.createElement("button");
           remove.className = "danger";
@@ -938,10 +1215,14 @@
               .delete()
               .eq("id", visit.id);
             if (error) alert(error.message);
+            else if (visit.photo_path) {
+              await supabase.storage.from(PHOTO_BUCKET).remove([visit.photo_path]);
+            }
             loadVisits();
           });
 
-          item.append(info, remove);
+          actions.append(photoLabel, remove);
+          item.append(main, actions);
           container.append(item);
         });
       }

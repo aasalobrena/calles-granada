@@ -238,6 +238,24 @@
         opacity: 0.75;
       }
 
+      .popup-photo {
+        display: block;
+        width: 240px;
+        max-width: 100%;
+        margin-bottom: 10px;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #1f2937;
+      }
+
+      .popup-photo img {
+        display: block;
+        width: 100%;
+        height: auto;
+        max-height: 240px;
+        object-fit: cover;
+      }
+
       .popup-extra {
         display: flex;
         flex-direction: column;
@@ -489,6 +507,13 @@
         });
       }
 
+      // URL pública de una foto del bucket de Supabase Storage.
+      function photoUrl(path) {
+        const { supabaseUrl } = window.CALLES_CONFIG;
+        const encoded = path.split("/").map(encodeURIComponent).join("/");
+        return `${supabaseUrl}/storage/v1/object/public/street-photos/${encoded}`;
+      }
+
       function parseCoordinate(value) {
         if (value === undefined || value === null) {
           return null;
@@ -648,8 +673,18 @@
           markers.push(marker);
           bounds.push([lat, lon]);
 
-          // Popup
+          // Popup (con la foto de la placa, si la hay)
+          const photo = row.photo_path ? photoUrl(row.photo_path) : null;
+
           marker.bindPopup(`
+            ${
+              photo
+                ? `<a class="popup-photo" href="${photo}" target="_blank" rel="noopener">
+                    <img src="${photo}" alt="Placa de ${row.street}" loading="lazy" />
+                  </a>`
+                : ""
+            }
+
             <div class="popup-title">
               ${row.street}
             </div>
@@ -668,6 +703,16 @@
               </div>
             </div>
           `);
+
+          // La foto carga después de abrir el popup: se recoloca al cargar.
+          marker.on("popupopen", (event) => {
+            const img = event.popup.getElement()?.querySelector("img");
+            if (img && !img.complete) {
+              img.addEventListener("load", () => event.popup.update(), {
+                once: true,
+              });
+            }
+          });
 
           // Al pulsar una calle, centramos el mapa
           item.addEventListener("click", () => {
@@ -715,7 +760,7 @@
           // Cargamos las calles visitadas, de más reciente a más antigua
           rows = (
             await fetchTable(
-              "visits?select=visited_on,street,district,neighborhood,lat,lon&order=visited_on.desc,id.desc",
+              "visits?select=visited_on,street,district,neighborhood,lat,lon,photo_path&order=visited_on.desc,id.desc",
             )
           )
             .map((row) => ({ ...row, date: row.visited_on }))
