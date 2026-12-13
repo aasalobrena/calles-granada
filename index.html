@@ -307,6 +307,7 @@
           flex-shrink: 0;
           cursor: grab;
           user-select: none;
+          touch-action: none;
         }
 
         .drag-handle::before {
@@ -319,6 +320,14 @@
 
         .topbar {
           padding: 4px 14px 10px;
+          cursor: grab;
+          user-select: none;
+          -webkit-user-select: none;
+          touch-action: none;
+        }
+
+        .topbar select {
+          touch-action: manipulation;
         }
 
         .topbar-label {
@@ -344,6 +353,7 @@
 
         .street-list {
           padding: 8px;
+          overscroll-behavior: contain;
         }
 
         .street-item {
@@ -800,9 +810,7 @@
       // ------------------------------------------------------------
 
       function initBottomSheet() {
-        if (window.innerWidth > 800) {
-          return;
-        }
+        const mobile = window.matchMedia("(max-width: 800px)");
 
         const sidebar =
           document.querySelector(".sidebar");
@@ -810,10 +818,24 @@
         const handle =
           document.querySelector(".drag-handle");
 
+        const header =
+          document.querySelector(".topbar");
+
+        // Controles que deben seguir funcionando con un toque normal
+        const INTERACTIVE =
+          "select, input, button, a, label, textarea";
+
         let collapsed = false;
         let dragging = false;
         let startY = 0;
         let startOffset = 0;
+
+        // Gesto táctil en curso (aún sin decidir si es arrastre)
+        let touch = null;
+
+        // Momento del último toque, para ignorar los eventos de
+        // ratón que el navegador simula justo después
+        let lastTouchAt = 0;
 
         function getCollapsedY() {
           return sidebar.offsetHeight - 44;
@@ -840,6 +862,11 @@
 
           sidebar.style.transform =
             `translateY(${y}px)`;
+        }
+
+        function setCollapsed(value) {
+          collapsed = value;
+          slideTo(value ? getCollapsedY() : 0, true);
         }
 
         function onStart(clientY) {
@@ -873,65 +900,134 @@
           dragging = false;
 
           const dy = clientY - startY;
-
-          // Un toque sobre el handle abre/cierra el panel
-          if (Math.abs(dy) < 10) {
-            collapsed = !collapsed;
-
-            slideTo(
-              collapsed
-                ? getCollapsedY()
-                : 0,
-              true,
-            );
-
-            return;
-          }
-
           const currentY = getCurrentY();
 
-          if (
-            dy > 0 ||
-            currentY > getCollapsedY() * 0.5
-          ) {
-            slideTo(getCollapsedY(), true);
-            collapsed = true;
+          if (Math.abs(dy) < 10) {
+            // Movimiento mínimo: volver a donde estaba
+            setCollapsed(collapsed);
+          } else if (dy > 0) {
+            setCollapsed(true);
+          } else if (dy < 0) {
+            setCollapsed(false);
           } else {
-            slideTo(0, true);
-            collapsed = false;
+            setCollapsed(
+              currentY > getCollapsedY() * 0.5,
+            );
           }
         }
 
-        // Touch
-        handle.addEventListener(
-          "touchstart",
-          (event) =>
-            onStart(event.touches[0].clientY),
-          { passive: true },
-        );
+        // Zona desde la que se puede arrastrar: asa + cabecera
+        function inDragZone(target) {
+          return (
+            handle.contains(target) ||
+            header.contains(target)
+          );
+        }
 
-        window.addEventListener(
-          "touchmove",
+        // Touch
+        sidebar.addEventListener(
+          "touchstart",
           (event) => {
-            if (dragging) {
-              onMove(event.touches[0].clientY);
+            if (!mobile.matches) return;
+            if (event.touches.length !== 1) {
+              touch = null;
+              return;
             }
+
+            const target = event.target;
+
+            if (target.closest(INTERACTIVE)) {
+              touch = null;
+              return;
+            }
+
+            const point = event.touches[0];
+
+            touch = {
+              x: point.clientX,
+              y: point.clientY,
+              fromList: !inDragZone(target),
+              fromHandle: handle.contains(target),
+              decided: false,
+            };
           },
           { passive: true },
         );
 
-        window.addEventListener(
-          "touchend",
-          (event) =>
-            onEnd(
-              event.changedTouches[0].clientY,
-            ),
+        sidebar.addEventListener(
+          "touchmove",
+          (event) => {
+            if (!touch) return;
+
+            const point = event.touches[0];
+            const dx = point.clientX - touch.x;
+            const dy = point.clientY - touch.y;
+
+            if (!touch.decided) {
+              if (Math.abs(dx) < 6 && Math.abs(dy) < 6) {
+                return;
+              }
+
+              // Gesto horizontal: no es arrastre del panel
+              if (Math.abs(dx) > Math.abs(dy)) {
+                touch = null;
+                return;
+              }
+
+              // Desde la lista solo se arrastra hacia abajo
+              // cuando ya está arriba del todo; si no, se hace scroll
+              if (
+                touch.fromList &&
+                (dy < 0 || streetList.scrollTop > 0)
+              ) {
+                touch = null;
+                return;
+              }
+
+              touch.decided = true;
+              onStart(touch.y);
+            }
+
+            event.preventDefault();
+            onMove(point.clientY);
+          },
+          { passive: false },
         );
 
-        // Mouse
-        handle.addEventListener(
+        function onTouchEnd(event) {
+          lastTouchAt = Date.now();
+
+          if (!touch) return;
+
+          const current = touch;
+          touch = null;
+
+          if (current.decided) {
+            onEnd(event.changedTouches[0].clientY);
+            return;
+          }
+
+          // Un toque sobre el asa abre/cierra; con el panel
+          // plegado, tocar cualquier parte visible lo abre
+          if (current.fromHandle) {
+            setCollapsed(!collapsed);
+          } else if (collapsed && !current.fromList) {
+            setCollapsed(false);
+          }
+        }
+
+        sidebar.addEventListener("touchend", onTouchEnd);
+        sidebar.addEventListener("touchcancel", onTouchEnd);
+
+        // Mouse (útil para probar en escritorio con ventana estrecha)
+        sidebar.addEventListener(
           "mousedown",
           (event) => {
+            if (!mobile.matches) return;
+            if (Date.now() - lastTouchAt < 800) return;
+            if (!inDragZone(event.target)) return;
+            if (event.target.closest(INTERACTIVE)) return;
+
             event.preventDefault();
             onStart(event.clientY);
           },
@@ -940,7 +1036,7 @@
         window.addEventListener(
           "mousemove",
           (event) => {
-            if (dragging) {
+            if (dragging && !touch) {
               onMove(event.clientY);
             }
           },
@@ -949,11 +1045,23 @@
         window.addEventListener(
           "mouseup",
           (event) => {
-            if (dragging) {
+            if (!dragging || touch) return;
+
+            if (Math.abs(event.clientY - startY) < 10) {
+              dragging = false;
+              setCollapsed(!collapsed);
+            } else {
               onEnd(event.clientY);
             }
           },
         );
+
+        // Al pasar a escritorio, quitar el desplazamiento
+        mobile.addEventListener("change", () => {
+          collapsed = false;
+          sidebar.style.transform = "";
+          sidebar.style.transition = "";
+        });
       }
 
       // Arrancar aplicación
