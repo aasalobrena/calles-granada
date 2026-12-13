@@ -38,9 +38,11 @@ los datos en [Supabase](https://supabase.com) (Postgres + login).
 
 ## Callejero y visitas
 
-Todos los datos de una calle (nombre, distrito, barrio y ubicación) están solo
-en el callejero (tabla `streets`). Una visita solo guarda la fecha y el código
-de la calle. La web pública lo lee todo junto con la vista `visits`.
+Todos los datos de una calle (nombre, barrio y ubicación) están solo en el
+callejero (tabla `streets`). Un barrio pertenece a un solo distrito, así que el
+distrito no se guarda en la calle: sale de la tabla `neighborhoods`. Una visita
+solo guarda la fecha y el código de la calle. La web pública lo lee todo junto
+con la vista `visits`.
 
 «Actualizar desde granada.org» sincroniza por el código oficial de cada calle:
 solo las calles nuevas (y las renombradas sin visitar) quedan pendientes de
