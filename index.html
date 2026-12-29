@@ -470,13 +470,13 @@
         "#7cb342",
       ];
 
-      const districtMap = {};
-      const districtColors = {};
+      let districtMap = {};
+      let districtColors = {};
 
       let rows = [];
-      let markers = [];
-      let activeItem = null;
-      let renderGeneration = 0;
+      // Calles pintadas ahora mismo: código -> { key, item, marker }
+      let entries = new Map();
+      let activeCode = null;
 
       // ------------------------------------------------------------
       // Marcadores
@@ -580,10 +580,11 @@
       // Distritos y barrios
       // ------------------------------------------------------------
 
-      async function loadDistricts() {
-        const data = await fetchTable(
-          "neighborhoods?select=district,neighborhood",
-        );
+      function setDistricts(data) {
+        const selected = districtFilter.value;
+
+        districtMap = {};
+        districtColors = {};
 
         data.forEach(({ district, neighborhood }) => {
           if (!district || !neighborhood) return;
@@ -592,25 +593,34 @@
           districtMap[district].push(neighborhood);
         });
 
-        districtFilter.innerHTML += Object.keys(districtMap)
-          .sort()
-          .map((district, i) => {
-            districtColors[district] =
-              PALETTE[i % PALETTE.length];
+        districtFilter.innerHTML =
+          `<option value="">Todos los distritos</option>` +
+          Object.keys(districtMap)
+            .sort()
+            .map((district, i) => {
+              districtColors[district] =
+                PALETTE[i % PALETTE.length];
 
-            return `
-              <option value="${district}">
-                ${district}
-              </option>
-            `;
-          })
-          .join("");
+              return `
+                <option value="${district}">
+                  ${district}
+                </option>
+              `;
+            })
+            .join("");
+
+        // Si cambian los barrios con la web abierta, se conserva el filtro
+        districtFilter.value = districtMap[selected] ? selected : "";
+        updateNeighborhoods();
       }
 
       function updateNeighborhoods() {
+        const selected = neighborhoodFilter.value;
+        const neighborhoods = districtMap[districtFilter.value] ?? [];
+
         neighborhoodFilter.innerHTML =
           `<option value="">Todos los barrios</option>` +
-          (districtMap[districtFilter.value] ?? [])
+          neighborhoods
             .sort()
             .map(
               (neighborhood) =>
@@ -619,51 +629,144 @@
                 </option>`,
             )
             .join("");
-      }
 
-      // ------------------------------------------------------------
-      // Marcadores
-      // ------------------------------------------------------------
-
-      function clearMarkers() {
-        markers.forEach((marker) => {
-          map.removeLayer(marker);
-        });
-
-        markers = [];
+        neighborhoodFilter.value = neighborhoods.includes(selected)
+          ? selected
+          : "";
       }
 
       // ------------------------------------------------------------
       // Render de calles y marcadores
       // ------------------------------------------------------------
 
-      async function render(filteredRows) {
-        const generation = ++renderGeneration;
+      function getPosition(row) {
+        const lat = parseCoordinate(row.lat);
+        const lon = parseCoordinate(row.lon);
 
-        streetList.innerHTML = "";
-        clearMarkers();
+        if (
+          lat === null ||
+          lon === null ||
+          lat < -90 ||
+          lat > 90 ||
+          lon < -180 ||
+          lon > 180
+        ) {
+          return null;
+        }
 
-        activeItem = null;
-        count.textContent = filteredRows.length;
+        return [lat, lon];
+      }
 
-        const bounds = [];
+      // Crea el elemento de la lista y el marcador de una calle
+      function createEntry(row, [lat, lon], key) {
+        const color =
+          districtColors[row.district] || "#6b7280";
 
-        for (const row of filteredRows) {
-          if (generation !== renderGeneration) {
-            return;
+        const date = formatDate(row.date);
+
+        // Elemento de la lista
+        const item = document.createElement("div");
+
+        item.className = "street-item";
+
+        item.innerHTML = `
+          <div
+            class="street-dot"
+            style="background:${color}"
+          ></div>
+
+          <div class="street-info">
+            <div class="street-name">
+              ${row.street}
+            </div>
+
+            <div class="street-date">
+              ${date}
+            </div>
+
+            <div class="street-extra">
+              <span>
+                Distrito: ${row.district}
+              </span>
+
+              <span>
+                Barrio: ${row.neighborhood}
+              </span>
+            </div>
+          </div>
+        `;
+
+        // Marcador en el mapa
+        const marker = L.marker([lat, lon], {
+          icon: createMarkerIcon(color),
+        }).addTo(map);
+
+        // Popup (con la foto de la placa, si la hay)
+        const photo = row.photo_path ? photoUrl(row.photo_path) : null;
+
+        marker.bindPopup(`
+          ${
+            photo
+              ? `<a class="popup-photo" href="${photo}" target="_blank" rel="noopener">
+                  <img src="${photo}" alt="Placa de ${row.street}" loading="lazy" />
+                </a>`
+              : ""
           }
 
-          const lat = parseCoordinate(row.lat);
-          const lon = parseCoordinate(row.lon);
+          <div class="popup-title">
+            ${row.street}
+          </div>
 
-          if (
-            lat === null ||
-            lon === null ||
-            lat < -90 ||
-            lat > 90 ||
-            lon < -180 ||
-            lon > 180
-          ) {
+          <div class="popup-date">
+            ${date}
+          </div>
+
+          <div class="popup-extra">
+            <div>
+              Distrito: ${row.district}
+            </div>
+
+            <div>
+              Barrio: ${row.neighborhood}
+            </div>
+          </div>
+        `);
+
+        // La foto carga después de abrir el popup: se recoloca al cargar.
+        marker.on("popupopen", (event) => {
+          const img = event.popup.getElement()?.querySelector("img");
+          if (img && !img.complete) {
+            img.addEventListener("load", () => event.popup.update(), {
+              once: true,
+            });
+          }
+        });
+
+        // Al pulsar una calle, centramos el mapa
+        item.addEventListener("click", () => {
+          entries.get(activeCode)?.item.classList.remove("active");
+
+          activeCode = row.street_code;
+          item.classList.add("active");
+
+          map.setView([lat, lon], 17);
+          marker.openPopup();
+        });
+
+        return { key, item, marker };
+      }
+
+      // Solo se tocan las calles que han cambiado: el resto conserva su
+      // elemento y su marcador (y el popup, si estaba abierto).
+      function render(filteredRows, { fit }) {
+        const next = new Map();
+        const bounds = [];
+        const scrollTop = streetList.scrollTop;
+
+        for (const row of filteredRows) {
+          const position = getPosition(row);
+
+          if (!position) {
             console.warn(
               "Coordenadas inválidas para:",
               row.street,
@@ -674,107 +777,44 @@
             continue;
           }
 
-          const color =
-            districtColors[row.district] || "#6b7280";
+          const code = row.street_code;
+          const key = JSON.stringify([row, districtColors[row.district]]);
+          const current = entries.get(code);
 
-          const date = formatDate(row.date);
+          if (current?.key === key) {
+            next.set(code, current);
+          } else {
+            const entry = createEntry(row, position, key);
 
-          // Elemento de la lista
-          const item = document.createElement("div");
-
-          item.className = "street-item";
-
-          item.innerHTML = `
-            <div
-              class="street-dot"
-              style="background:${color}"
-            ></div>
-
-            <div class="street-info">
-              <div class="street-name">
-                ${row.street}
-              </div>
-
-              <div class="street-date">
-                ${date}
-              </div>
-
-              <div class="street-extra">
-                <span>
-                  Distrito: ${row.district}
-                </span>
-
-                <span>
-                  Barrio: ${row.neighborhood}
-                </span>
-              </div>
-            </div>
-          `;
-
-          streetList.appendChild(item);
-
-          // Marcador en el mapa
-          const marker = L.marker([lat, lon], {
-            icon: createMarkerIcon(color),
-          }).addTo(map);
-
-          markers.push(marker);
-          bounds.push([lat, lon]);
-
-          // Popup (con la foto de la placa, si la hay)
-          const photo = row.photo_path ? photoUrl(row.photo_path) : null;
-
-          marker.bindPopup(`
-            ${
-              photo
-                ? `<a class="popup-photo" href="${photo}" target="_blank" rel="noopener">
-                    <img src="${photo}" alt="Placa de ${row.street}" loading="lazy" />
-                  </a>`
-                : ""
+            // Si se estaba viendo esta calle, se sigue viendo
+            if (current?.marker.isPopupOpen()) {
+              const popup = entry.marker.getPopup();
+              popup.options.autoPan = false;
+              entry.marker.openPopup();
+              popup.options.autoPan = true;
             }
 
-            <div class="popup-title">
-              ${row.street}
-            </div>
+            next.set(code, entry);
+          }
 
-            <div class="popup-date">
-              ${date}
-            </div>
-
-            <div class="popup-extra">
-              <div>
-                Distrito: ${row.district}
-              </div>
-
-              <div>
-                Barrio: ${row.neighborhood}
-              </div>
-            </div>
-          `);
-
-          // La foto carga después de abrir el popup: se recoloca al cargar.
-          marker.on("popupopen", (event) => {
-            const img = event.popup.getElement()?.querySelector("img");
-            if (img && !img.complete) {
-              img.addEventListener("load", () => event.popup.update(), {
-                once: true,
-              });
-            }
-          });
-
-          // Al pulsar una calle, centramos el mapa
-          item.addEventListener("click", () => {
-            activeItem?.classList.remove("active");
-
-            activeItem = item;
-            item.classList.add("active");
-
-            map.setView([lat, lon], 17);
-            marker.openPopup();
-          });
+          bounds.push(position);
         }
 
-        if (bounds.length) {
+        entries.forEach((entry, code) => {
+          if (next.get(code) !== entry) map.removeLayer(entry.marker);
+        });
+
+        entries = next;
+        if (!entries.has(activeCode)) activeCode = null;
+
+        streetList.replaceChildren(
+          ...[...entries.values()].map((entry) => entry.item),
+        );
+        streetList.scrollTop = fit ? 0 : scrollTop;
+        entries.get(activeCode)?.item.classList.add("active");
+        count.textContent = filteredRows.length;
+
+        if (fit && bounds.length) {
           map.fitBounds(bounds, {
             padding: [50, 50],
           });
@@ -785,7 +825,8 @@
       // Filtros
       // ------------------------------------------------------------
 
-      function applyFilters() {
+      // fit: encuadrar el mapa en las calles mostradas
+      function applyFilters({ fit = true } = {}) {
         render(
           rows.filter(
             (row) =>
@@ -794,54 +835,82 @@
               (!neighborhoodFilter.value ||
                 row.neighborhood === neighborhoodFilter.value),
           ),
+          { fit },
         );
       }
 
       // ------------------------------------------------------------
-      // Inicialización
+      // Carga de datos
       // ------------------------------------------------------------
 
-      async function init() {
-        try {
-          await loadDistricts();
+      let loaded = false;
+      let districtsKey = "";
 
-          // Cargamos las calles visitadas, de más reciente a más antigua
-          rows = (
-            await fetchTable(
-              "visits?select=visited_on,street,district,neighborhood,lat,lon,photo_path&order=visited_on.desc,id.desc",
-            )
-          )
-            .map((row) => ({ ...row, date: row.visited_on }))
-            .filter((row) => row.street && row.district && row.neighborhood);
+      async function loadData() {
+        const [districts, visits] = await Promise.all([
+          fetchTable(
+            "neighborhoods?select=district,neighborhood&order=district,neighborhood",
+          ),
+          // Calles visitadas, de más reciente a más antigua
+          fetchTable(
+            "visits?select=street_code,visited_on,street,district,neighborhood,lat,lon,photo_path&order=visited_on.desc,id.desc",
+          ),
+        ]);
 
-          // Eventos de los filtros
-          districtFilter.addEventListener(
-            "change",
-            () => {
-              neighborhoodFilter.value = "";
-
-              updateNeighborhoods();
-              applyFilters();
-            },
-          );
-
-          neighborhoodFilter.addEventListener(
-            "change",
-            applyFilters,
-          );
-
-          // Primer render
-          await render(rows);
-        } catch (err) {
-          console.error(err);
-
-          streetList.innerHTML = `
-            <div class="loading">
-              Error cargando datos
-            </div>
-          `;
+        const key = JSON.stringify(districts);
+        if (key !== districtsKey) {
+          districtsKey = key;
+          setDistricts(districts);
         }
+
+        rows = visits
+          .map((row) => ({ ...row, date: row.visited_on }))
+          .filter((row) => row.street && row.district && row.neighborhood);
+
+        // Al actualizar en directo no se mueve el mapa
+        applyFilters({ fit: !loaded });
+        loaded = true;
       }
+
+      // Pide los datos de nuevo. Agrupa los avisos seguidos (al marcar una
+      // calle se guardan por separado la visita, la calle y la foto) y nunca
+      // hace dos cargas a la vez.
+      let refreshTimer = null;
+      let loading = Promise.resolve();
+
+      function refresh(delay = 300) {
+        clearTimeout(refreshTimer);
+
+        refreshTimer = setTimeout(() => {
+          loading = loading.then(loadData).catch((err) => {
+            console.error(err);
+
+            if (!loaded) {
+              streetList.innerHTML = `
+                <div class="loading">
+                  Error cargando datos
+                </div>
+              `;
+            }
+          });
+        }, delay);
+      }
+
+      districtFilter.addEventListener("change", () => {
+        neighborhoodFilter.value = "";
+
+        updateNeighborhoods();
+        applyFilters();
+      });
+
+      neighborhoodFilter.addEventListener("change", () => applyFilters());
+
+      // Al volver a la pestaña o recuperar la conexión, por si se perdió
+      // algún aviso (el móvil corta la conexión en segundo plano)
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) refresh();
+      });
+      window.addEventListener("online", () => refresh());
 
       // ------------------------------------------------------------
       // Bottom sheet para móvil
@@ -1104,30 +1173,42 @@
 
       // Arrancar aplicación
       initBottomSheet();
-      init();
+      refresh(0);
     </script>
 
     <script type="module">
-      // ------------------------------------------------------------
-      // Botón de admin: solo si hay sesión de Supabase y es admin.
-      // Supabase guarda la sesión de admin.html en localStorage; si no
-      // hay nada, no se carga la librería y el botón sigue oculto.
-      // ------------------------------------------------------------
+      import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
       const { supabaseUrl, supabaseKey } = window.CALLES_CONFIG;
-      const projectRef = new URL(supabaseUrl).hostname.split(".")[0];
+      const supabase = createClient(supabaseUrl, supabaseKey);
 
-      if (localStorage.getItem(`sb-${projectRef}-auth-token`)) {
-        const { createClient } = await import(
-          "https://esm.sh/@supabase/supabase-js@2"
-        );
-        const supabase = createClient(supabaseUrl, supabaseKey);
-        const { data } = await supabase.auth.getSession();
+      // ------------------------------------------------------------
+      // Cambios en directo: la fila de web_updates cambia cada vez que
+      // cambia algo de lo que muestra la web.
+      // ------------------------------------------------------------
 
-        if (data.session) {
-          const { data: isAdmin } = await supabase.rpc("is_admin");
-          document.getElementById("admin-link").hidden = !isAdmin;
-        }
+      supabase
+        .channel("web-updates")
+        .on(
+          "postgres_changes",
+          { event: "UPDATE", schema: "public", table: "web_updates" },
+          () => refresh(),
+        )
+        .subscribe((status) => {
+          // Al conectar o reconectar, por si algo cambió mientras tanto
+          if (status === "SUBSCRIBED") refresh();
+        });
+
+      // ------------------------------------------------------------
+      // Botón de admin: solo si hay sesión de Supabase y es admin
+      // (la sesión de admin.html se guarda en localStorage).
+      // ------------------------------------------------------------
+
+      const { data } = await supabase.auth.getSession();
+
+      if (data.session) {
+        const { data: isAdmin } = await supabase.rpc("is_admin");
+        document.getElementById("admin-link").hidden = !isAdmin;
       }
     </script>
   </body>
