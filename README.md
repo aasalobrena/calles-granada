@@ -75,6 +75,15 @@ navegador antes de subirla, así que ocupa ≈200-400 KB y pierde los metadatos
 (incluida la ubicación GPS). Se guarda en el bucket público `street-photos` de
 Supabase Storage y la web pública la muestra en el popup de la chincheta.
 
+## Actualización en directo
+
+La web pública se actualiza sola, sin recargar la página. Los triggers de la
+base de datos anotan en `web_updates` (una sola fila) cuándo cambió por última
+vez algo que se ve en el mapa: visitas, fotos, barrios o datos de una calle ya
+visitada. La web escucha esa fila con Supabase Realtime y vuelve a pedir los
+datos, conservando los filtros y la posición del mapa. También los pide al
+volver a la pestaña o recuperar la conexión.
+
 ## Seguridad
 
 - Cualquiera puede **leer** calles visitadas, barrios y callejero.
